@@ -48,12 +48,3 @@ A sold-out refusal is saved as a `SOLD_OUT` claim under its key. The business ne
 ## How tiers fit without a rewrite
 
 Capacity, price, the lock and the count all belong to the **ticket type** from day one. A claim points at a ticket type, never at the event. Standard and VIP are just two ticket types on the same event, each with its own capacity and price. Adding a tier is adding a ticket type. The claim code does not change.
-
-## Honest limits
-
-- **Data is in memory.** A restart loses every claim, including the history and the retry protection. That is fine for this lab, but not for a real business.
-- **One instance only.** The lock and the key check work inside one running application. With two instances behind a load balancer, each would have its own memory and its own locks, and the same ticket could be sold twice.
-- **A hot ticket type is serialised.** In a flash sale for one ticket type, every claim for it queues on the same lock. Correct, but only as fast as one claim at a time.
-- **Counting is a scan.** Counting issued claims walks the stored claims. That is fine for small data, and slow for large data.
-
-The next step would be a real database. A unique constraint on the idempotency key would replace `putIfAbsent`. An atomic conditional update on the remaining capacity (or a queue for very hot ticket types) would replace the lock. That also works across several instances.

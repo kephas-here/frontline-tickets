@@ -78,6 +78,6 @@ tests that send 20 requests at the same moment.
 ## Documentation
 
 - [docs/DESIGN.md](docs/DESIGN.md): the resource model, endpoints, status codes and a trace of a retry
-- [docs/RATIONALE.md](docs/RATIONALE.md): why this design, and its limits
+- [docs/RATIONALE.md](docs/RATIONALE.md): why this design
 - [docs/test-note.md](docs/test-note.md): what the tests cover and what they do not
 - [docs/openapi.json](docs/openapi.json): the generated OpenAPI spec
