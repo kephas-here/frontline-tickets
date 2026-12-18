@@ -7,14 +7,18 @@ import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.concurrent.atomic.AtomicLong;
 
 @Repository
 public class TicketTypeRepository {
 
     private final Map<Long, TicketType> store = new ConcurrentHashMap<>();
+    private final Map<Long, Set<Long>> idsByEventId = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
 
     public TicketTypeRepository() {
@@ -28,17 +32,38 @@ public class TicketTypeRepository {
     }
 
     public List<TicketType> findByEventId(Long eventId) {
-        return findAll().stream().filter(t -> t.getEventId().equals(eventId)).toList();
+        return idsByEventId.getOrDefault(eventId, Set.of()).stream()
+                .map(store::get)
+                .filter(Objects::nonNull)
+                .toList();
     }
 
     public Optional<TicketType> findById(Long id) { return Optional.ofNullable(store.get(id)); }
 
-    public TicketType save(TicketType t) {
+    public synchronized TicketType save(TicketType t) {
         Long id = t.getId() != null ? t.getId() : sequence.incrementAndGet();
-        TicketType saved = new TicketType(id, t.getEventId(), t.getName(), t.getPrice(), t.getCapacity());
-        store.put(id, saved);
+        TicketType saved = new TicketType(id, t.getEventId(), t.getName(), t.getPrice(),
+                t.getCapacity());
+        TicketType previous = store.put(id, saved);
+        if (previous != null) {
+            removeFromEventIndex(previous);
+        }
+        idsByEventId.computeIfAbsent(saved.getEventId(), eventId -> new ConcurrentSkipListSet<>())
+                .add(id);
         return saved;
     }
 
-    public void deleteById(Long id) { store.remove(id); }
+    public synchronized void deleteById(Long id) {
+        TicketType removed = store.remove(id);
+        if (removed != null) {
+            removeFromEventIndex(removed);
+        }
+    }
+
+    private void removeFromEventIndex(TicketType ticketType) {
+        Set<Long> ids = idsByEventId.get(ticketType.getEventId());
+        if (ids != null) {
+            ids.remove(ticketType.getId());
+        }
+    }
 }
