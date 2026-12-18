@@ -1,5 +1,7 @@
 package com.frontline.tickets.web;
 
+import com.frontline.tickets.exception.ClaimCancelledException;
+import com.frontline.tickets.exception.ClaimNotCancellableException;
 import com.frontline.tickets.exception.IdempotencyConflictException;
 import com.frontline.tickets.exception.InvalidIdempotencyKeyException;
 import com.frontline.tickets.exception.NotFoundException;
@@ -32,7 +34,8 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "Invalid request", fields);
     }
 
-    @ExceptionHandler({SoldOutException.class, IdempotencyConflictException.class})
+    @ExceptionHandler({SoldOutException.class, IdempotencyConflictException.class, ClaimCancelledException.class,
+            ClaimNotCancellableException.class})
     public ResponseEntity<ApiError> conflict(RuntimeException ex) {
         return build(HttpStatus.CONFLICT, ex.getMessage(), Map.of());
     }

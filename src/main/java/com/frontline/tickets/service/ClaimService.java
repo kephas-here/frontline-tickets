@@ -3,6 +3,8 @@ package com.frontline.tickets.service;
 import com.frontline.tickets.dto.ClaimRequest;
 import com.frontline.tickets.dto.ClaimResponse;
 import com.frontline.tickets.dto.ClaimResult;
+import com.frontline.tickets.exception.ClaimCancelledException;
+import com.frontline.tickets.exception.ClaimNotCancellableException;
 import com.frontline.tickets.exception.IdempotencyConflictException;
 import com.frontline.tickets.exception.InvalidIdempotencyKeyException;
 import com.frontline.tickets.exception.NotFoundException;
@@ -21,6 +23,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -54,7 +57,7 @@ public class ClaimService {
     public ClaimResult claimTicket(Long eventId, Long ticketTypeId, String idempotencyKey, ClaimRequest request) {
         requireValidIdempotencyKey(idempotencyKey);
         String buyerName = request.buyerName().trim();
-        String buyerEmail = request.buyerEmail().toLowerCase(Locale.ROOT);
+        String buyerEmail = normaliseEmail(request.buyerEmail());
         String fingerprint = fingerprint(ticketTypeId, buyerName, buyerEmail);
 
         Optional<Claim> earlierAttempt = claims.findByIdempotencyKey(idempotencyKey);
@@ -72,10 +75,38 @@ public class ClaimService {
 
     public ClaimResponse get(Long eventId, Long ticketTypeId, Long claimId) {
         findTicketType(eventId, ticketTypeId);
+        return toResponse(findClaim(ticketTypeId, claimId));
+    }
+
+    public List<ClaimResponse> list(Long eventId, Long ticketTypeId, ClaimOutcome outcome, String buyerEmail) {
+        findTicketType(eventId, ticketTypeId);
+        return claims.findByTicketTypeId(ticketTypeId).stream()
+                .filter(claim -> outcome == null || claim.getOutcome() == outcome)
+                .filter(claim -> buyerEmail == null || claim.getBuyerEmail().equals(normaliseEmail(buyerEmail)))
+                .map(ClaimService::toResponse)
+                .toList();
+    }
+
+    /** Takes the same lock as claiming, so a claim that is counting tickets never sees a half-done cancel. */
+    public ClaimResponse cancel(Long eventId, Long ticketTypeId, Long claimId) {
+        findTicketType(eventId, ticketTypeId);
+        synchronized (lockFor(ticketTypeId)) {
+            return toResponse(cancelIfIssued(findClaim(ticketTypeId, claimId)));
+        }
+    }
+
+    private Claim cancelIfIssued(Claim claim) {
+        return switch (claim.getOutcome()) {
+            case ISSUED -> claims.replace(claim.cancel(Instant.now(clock)));
+            case CANCELLED -> claim;
+            case SOLD_OUT -> throw new ClaimNotCancellableException(
+                    "Claim " + claim.getId() + " was a sold-out refusal, so there is no ticket to cancel");
+        };
+    }
+
+    private Claim findClaim(Long ticketTypeId, Long claimId) {
         return claims.findById(claimId)
                 .filter(claim -> claim.getTicketTypeId().equals(ticketTypeId))
-                .filter(claim -> claim.getOutcome() == ClaimOutcome.ISSUED)
-                .map(ClaimService::toResponse)
                 .orElseThrow(() -> new NotFoundException("Claim " + claimId + " not found"));
     }
 
@@ -103,6 +134,10 @@ public class ClaimService {
         if (claim.getOutcome() == ClaimOutcome.SOLD_OUT) {
             throw new SoldOutException("Ticket type " + claim.getTicketTypeId() + " is sold out");
         }
+        if (claim.getOutcome() == ClaimOutcome.CANCELLED) {
+            throw new ClaimCancelledException(
+                    "Claim " + claim.getId() + " was cancelled, use a new Idempotency-Key to claim again");
+        }
         return new ClaimResult(toResponse(claim), isNewlyIssued);
     }
 
@@ -119,6 +154,10 @@ public class ClaimService {
                 .filter(ticketType -> ticketType.getEventId().equals(eventId))
                 .orElseThrow(() -> new NotFoundException(
                         "Ticket type " + ticketTypeId + " not found for event " + eventId));
+    }
+
+    private static String normaliseEmail(String buyerEmail) {
+        return buyerEmail.toLowerCase(Locale.ROOT);
     }
 
     private Object lockFor(Long ticketTypeId) {
