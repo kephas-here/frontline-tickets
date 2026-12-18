@@ -18,7 +18,7 @@ Event 1 ── * TicketType 1 ── * Claim
 
 I decided a claim belongs to a **ticket type**, not to the event. The reason is that capacity and price already live on the ticket type. Standard and VIP are just two ticket types on the same event, each with its own capacity. So when the business adds tiers later, I do not need to rewrite anything. They are just more ticket types.
 
-Each claim stores: `id`, `idempotencyKey`, `requestFingerprint`, `eventId`, `ticketTypeId`, `buyerName`, `buyerEmail`, `outcome` (`ISSUED` or `SOLD_OUT`) and `createdAt`.
+Each claim stores: `id`, `idempotencyKey`, `requestFingerprint`, `eventId`, `ticketTypeId`, `buyerName`, `buyerEmail`, `outcome` (`ISSUED`, `SOLD_OUT` or `CANCELLED`), `createdAt` and `cancelledAt`.
 
 I decided to store the sold-out refusals too, not only the successes. The business needs a full history to settle disputes, and a refusal is part of that history. Only `ISSUED` claims count against capacity.
 
@@ -27,7 +27,9 @@ I decided to store the sold-out refusals too, not only the successes. The busine
 | Verb and URI | What it does | Success |
 |---|---|---|
 | `POST /api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | Claim one ticket. Needs header `Idempotency-Key` (1 to 255 characters). Body: `{buyerName, buyerEmail}` | `201` with `Location`, or `200` on a replay |
-| `GET /api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}` | Fetch one claim. It is what `Location` points at | `200` |
+| `GET /api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}` | Fetch one claim, whatever its outcome. It is what `Location` points at | `200` |
+| `GET /api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | List the claim history of a ticket type. Optional filters `outcome` and `buyerEmail` (see the improvement section) | `200` |
+| `POST /api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}/cancel` | Cancel an issued claim and give the ticket back (see the improvement section) | `200` |
 
 I made `Idempotency-Key` required on this POST only. The other POST endpoints stay as they are.
 
@@ -61,7 +63,9 @@ There is no amount in the body. The price comes from the ticket type, so the cli
   "ticketTypeId": 2,
   "buyerName": "Ama Mensah",
   "buyerEmail": "ama@example.com",
-  "createdAt": "2026-12-18T15:30:00Z"
+  "outcome": "ISSUED",
+  "createdAt": "2026-12-18T15:30:00Z",
+  "cancelledAt": null
 }
 ```
 
@@ -86,10 +90,15 @@ A sold-out refusal and the other errors use the existing `ApiError` shape instea
 | Same key but different request content | 409, the key was already used with a different request |
 | Ticket type is sold out | 409, sold out (recorded in history) |
 | Same key replayed after a sold-out refusal | 409, sold out again |
+| Same key replayed after the claim was cancelled | 409, the claim was cancelled |
+| Cancel an issued claim, or one already cancelled | 200, the claim |
+| Cancel a sold-out refusal | 409 |
+| List the claims of a ticket type | 200, possibly an empty list |
 | Unknown event, unknown ticket type, ticket type under another event, or event deleted but its ticket type still there | 404 |
 | Invalid body (blank name, bad email) | 400, with per-field detail in `fields` |
 | Missing, blank or too long `Idempotency-Key` | 400 |
-| GET of a claim that does not exist or whose ids do not match | 404 |
+| GET, list or cancel of an unknown claim, event or ticket type, or ids that do not match | 404 |
+| Unknown `outcome` filter on the list | 400 |
 
 Errors keep the existing `ApiError` shape. I chose 200 for a replay because nothing new was created, and 409 for conflicts because the request clashes with what the server already holds.
 
@@ -162,7 +171,7 @@ If a buyer's key belongs to a claim that was later cancelled, sending that key a
 
 - The list shows every outcome unless filtered, so it includes the `SOLD_OUT` refusals.
 - `buyerEmail` is lower-cased before matching, the same way claims are stored.
-- An unknown `outcome` value gives `400` in the usual `ApiError` shape.
+- An unknown `outcome` value gives `400`. This comes from Spring's standard handling, so the body is not an `ApiError`. I did not add a global handler for it, because that would also change how the existing endpoints answer a bad path id.
 - I did not add paging. For this lab the list is small, and I will say so in the test note.
 
 ## Small decisions I made
