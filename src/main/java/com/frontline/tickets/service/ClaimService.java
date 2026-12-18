@@ -84,11 +84,19 @@ public class ClaimService {
         return toResponse(findClaim(ticketTypeId, claimId));
     }
 
-    /** Takes the same lock as claiming, so a claim that is counting never sees a half cancel. */
-    public ClaimResponse cancel(Long eventId, Long ticketTypeId, Long claimId) {
+    /**
+     * Only the buyer the claim was made for can cancel it. Anyone else gets the same 404 as for a
+     * missing claim. Takes the same lock as claiming, so a claim that is counting never sees a
+     * half cancel.
+     */
+    public ClaimResponse cancel(Long eventId, Long ticketTypeId, Long claimId, String buyerEmail) {
         findTicketType(eventId, ticketTypeId);
         synchronized (lockFor(ticketTypeId)) {
-            return toResponse(cancelIfIssued(findClaim(ticketTypeId, claimId)));
+            Claim claim = findClaim(ticketTypeId, claimId);
+            if (!claim.getBuyerEmail().equals(normaliseEmail(buyerEmail))) {
+                throw claimNotFound(claimId);
+            }
+            return toResponse(cancelIfIssued(claim));
         }
     }
 
@@ -110,7 +118,11 @@ public class ClaimService {
     private Claim findClaim(Long ticketTypeId, Long claimId) {
         return claims.findById(claimId)
                 .filter(claim -> claim.getTicketTypeId().equals(ticketTypeId))
-                .orElseThrow(() -> new NotFoundException("Claim " + claimId + " not found"));
+                .orElseThrow(() -> claimNotFound(claimId));
+    }
+
+    private static NotFoundException claimNotFound(Long claimId) {
+        return new NotFoundException("Claim " + claimId + " not found");
     }
 
     private ClaimResult recordNewAttempt(TicketType ticketType, String idempotencyKey,

@@ -1,6 +1,7 @@
 package com.frontline.tickets.controller;
 
 import com.frontline.tickets.dto.ApiError;
+import com.frontline.tickets.dto.CancelRequest;
 import com.frontline.tickets.dto.ClaimRequest;
 import com.frontline.tickets.dto.ClaimResponse;
 import com.frontline.tickets.dto.ClaimResult;
@@ -79,17 +80,22 @@ public class ClaimController {
     }
 
     @Operation(summary = "Cancel an issued claim and give the ticket back",
-            description = "The claim stays in the history as CANCELLED. Cancelling twice is safe.")
+            description = "Send the buyer email the claim was made with. The claim stays on record "
+                    + "as CANCELLED. Cancelling twice is safe.")
     @ApiResponse(responseCode = "200", description = "The cancelled claim")
     @ApiResponse(responseCode = "404",
-            description = "Event, ticket type or claim not found, or ids do not match",
+            description = "Event, ticket type or claim not found, ids do not match, or the "
+                    + "email is not the buyer of the claim",
+            content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "400", description = "Missing or invalid buyer email",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "409",
             description = "The claim is a sold-out refusal, so there is no ticket to cancel",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @PostMapping("/{claimId}/cancel")
     public ClaimResponse cancel(@PathVariable Long eventId, @PathVariable Long ticketTypeId,
-                                @PathVariable Long claimId) {
-        return service.cancel(eventId, ticketTypeId, claimId);
+                                @PathVariable Long claimId,
+                                @Valid @RequestBody CancelRequest request) {
+        return service.cancel(eventId, ticketTypeId, claimId, request.buyerEmail());
     }
 }

@@ -293,7 +293,7 @@ class ClaimApiTest {
         claimEveryTicketOfTheTicketType();
         claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY).andExpect(status().isConflict());
 
-        cancel(EVENT_ID, TICKET_TYPE_ID, 1L).andExpect(status().isOk());
+        cancelAs("buyer1@example.com", EVENT_ID, TICKET_TYPE_ID, 1L).andExpect(status().isOk());
 
         claim(EVENT_ID, TICKET_TYPE_ID, "second-try", BODY).andExpect(status().isCreated());
         assertThat(issuedClaimCount()).isEqualTo(TICKET_TYPE_CAPACITY);
@@ -361,6 +361,45 @@ class ClaimApiTest {
     }
 
     @Test
+    void shouldReturn404AndKeepTheTicketWhenAnotherBuyerTriesToCancel() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
+
+        cancelAs("kofi@example.com", EVENT_ID, TICKET_TYPE_ID, 1L)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Claim 1 not found"));
+
+        assertThat(issuedClaimCount()).isEqualTo(1);
+    }
+
+    @Test
+    void shouldCancelWhenTheEmailMatchesIgnoringCase() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
+
+        cancelAs("AMA@Example.com", EVENT_ID, TICKET_TYPE_ID, 1L)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("CANCELLED"));
+    }
+
+    @Test
+    void shouldReturn400WhenTheCancelEmailIsInvalid() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
+
+        cancelAs("not-an-email", EVENT_ID, TICKET_TYPE_ID, 1L)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.buyerEmail").exists());
+    }
+
+    @Test
+    void shouldReturn400WhenCancellingWithoutABody() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
+
+        mockMvc.perform(post(claimsUrl(EVENT_ID, TICKET_TYPE_ID) + "/1/cancel"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message")
+                        .value("Request body is missing or not valid JSON"));
+    }
+
+    @Test
     void shouldReturn400WhenTheClaimIdIsNotANumber() throws Exception {
         mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID) + "/abc"))
                 .andExpect(status().isBadRequest())
@@ -378,7 +417,14 @@ class ClaimApiTest {
     }
 
     private ResultActions cancel(long eventId, long ticketTypeId, long claimId) throws Exception {
-        return mockMvc.perform(post(claimsUrl(eventId, ticketTypeId) + "/" + claimId + "/cancel"));
+        return cancelAs("ama@example.com", eventId, ticketTypeId, claimId);
+    }
+
+    private ResultActions cancelAs(String buyerEmail, long eventId, long ticketTypeId,
+                                   long claimId) throws Exception {
+        return mockMvc.perform(post(claimsUrl(eventId, ticketTypeId) + "/" + claimId + "/cancel")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"buyerEmail\":\"" + buyerEmail + "\"}"));
     }
 
     private long claimIdOfKey(String idempotencyKey) {
