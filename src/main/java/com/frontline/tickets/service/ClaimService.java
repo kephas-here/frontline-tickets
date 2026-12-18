@@ -17,6 +17,7 @@ import com.frontline.tickets.repository.EventRepository;
 import com.frontline.tickets.repository.TicketTypeRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
@@ -31,20 +32,25 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ClaimService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ClaimService.class);
-    private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 255;
 
     private final ClaimRepository claims;
     private final TicketTypeRepository ticketTypes;
     private final EventRepository events;
     private final Clock clock;
+    private final ClaimFingerprint fingerprints;
+    private final int maxIdempotencyKeyLength;
     private final Map<Long, Object> locksByTicketTypeId = new ConcurrentHashMap<>();
 
     public ClaimService(ClaimRepository claims, TicketTypeRepository ticketTypes,
-                        EventRepository events, Clock clock) {
+                        EventRepository events, Clock clock, ClaimFingerprint fingerprints,
+                        @Value("${claims.idempotency-key.max-length:255}")
+                        int maxIdempotencyKeyLength) {
         this.claims = claims;
         this.ticketTypes = ticketTypes;
         this.events = events;
         this.clock = clock;
+        this.fingerprints = fingerprints;
+        this.maxIdempotencyKeyLength = maxIdempotencyKeyLength;
     }
 
     /**
@@ -57,7 +63,7 @@ public class ClaimService {
         requireValidIdempotencyKey(idempotencyKey);
         String buyerName = request.buyerName().trim();
         String buyerEmail = normaliseEmail(request.buyerEmail());
-        String fingerprint = ClaimFingerprint.of(ticketTypeId, buyerName, buyerEmail);
+        String fingerprint = fingerprints.of(ticketTypeId, buyerName, buyerEmail);
 
         Optional<Claim> earlierAttempt = claims.findByIdempotencyKey(idempotencyKey);
         if (earlierAttempt.isPresent()) {
@@ -123,17 +129,16 @@ public class ClaimService {
                                          String fingerprint, String buyerName, String buyerEmail) {
         ClaimOutcome outcome = hasCapacityRemaining(ticketType)
                 ? ClaimOutcome.ISSUED : ClaimOutcome.SOLD_OUT;
-        Claim attempt = new Claim(claims.nextId(), idempotencyKey, fingerprint,
-                ticketType.getEventId(), ticketType.getId(), buyerName, buyerEmail, outcome,
-                Instant.now(clock), null);
+        Claim draft = new Claim(null, idempotencyKey, fingerprint, ticketType.getEventId(),
+                ticketType.getId(), buyerName, buyerEmail, outcome, Instant.now(clock), null);
 
-        Optional<Claim> claimHoldingKey = claims.putIfAbsent(attempt);
-        if (claimHoldingKey.isPresent()) {
-            return replay(claimHoldingKey.get(), fingerprint);
+        ClaimRepository.SaveResult saved = claims.saveIfKeyAbsent(draft);
+        if (!saved.wasStored()) {
+            return replay(saved.claim(), fingerprint);
         }
         LOGGER.info("Recorded claim {} of ticket type {} as {}",
-                attempt.getId(), attempt.getTicketTypeId(), outcome);
-        return toResult(attempt, true);
+                saved.claim().getId(), saved.claim().getTicketTypeId(), outcome);
+        return toResult(saved.claim(), true);
     }
 
     private ClaimResult replay(Claim earlierClaim, String fingerprint) {
@@ -158,9 +163,7 @@ public class ClaimService {
     }
 
     private boolean hasCapacityRemaining(TicketType ticketType) {
-        long issuedCount = claims.countByTicketTypeIdAndOutcome(ticketType.getId(),
-                ClaimOutcome.ISSUED);
-        return issuedCount < ticketType.getCapacity();
+        return claims.countIssued(ticketType.getId()) < ticketType.getCapacity();
     }
 
     private TicketType findTicketType(Long eventId, Long ticketTypeId) {
@@ -185,9 +188,9 @@ public class ClaimService {
         if (idempotencyKey.isBlank()) {
             throw new InvalidIdempotencyKeyException("Idempotency-Key must not be blank");
         }
-        if (idempotencyKey.length() > MAX_IDEMPOTENCY_KEY_LENGTH) {
+        if (idempotencyKey.length() > maxIdempotencyKeyLength) {
             throw new InvalidIdempotencyKeyException(
-                    "Idempotency-Key must be at most " + MAX_IDEMPOTENCY_KEY_LENGTH
+                    "Idempotency-Key must be at most " + maxIdempotencyKeyLength
                             + " characters");
         }
     }

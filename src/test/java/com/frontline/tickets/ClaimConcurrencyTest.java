@@ -1,6 +1,5 @@
 package com.frontline.tickets;
 
-import com.frontline.tickets.model.ClaimOutcome;
 import com.frontline.tickets.repository.ClaimRepository;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
@@ -9,10 +8,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -41,26 +44,29 @@ class ClaimConcurrencyTest {
 
     @Test
     void shouldIssueExactlyOneTicketWhenManyThreadsSendTheSameKey() throws Exception {
-        List<Integer> statuses = runAtTheSameTime(THREAD_COUNT,
-                threadNumber -> claimStatus(1L, 1L, "shared-key"));
+        List<MockHttpServletResponse> responses = runAtTheSameTime(THREAD_COUNT,
+                threadNumber -> claim(1L, 1L, "shared-key"));
 
+        List<Integer> statuses = statusesOf(responses);
         assertThat(statuses).containsOnly(200, 201);
         assertThat(statuses).filteredOn(status -> status == 201).hasSize(1);
-        assertThat(claimRepository.countByTicketTypeIdAndOutcome(1L, ClaimOutcome.ISSUED))
-                .isEqualTo(1);
+        Set<Integer> claimIds = responses.stream()
+                .map(ClaimConcurrencyTest::idIn)
+                .collect(Collectors.toSet());
+        assertThat(claimIds).hasSize(1);
+        assertThat(claimRepository.countIssued(1L)).isEqualTo(1);
     }
 
     @Test
     void shouldIssueExactlyOneTicketWhenManyBuyersRaceForTheLastTicket() throws Exception {
         long singleTicketTypeId = createTicketTypeWithCapacityOne();
 
-        List<Integer> statuses = runAtTheSameTime(THREAD_COUNT,
-                threadNumber -> claimStatus(1L, singleTicketTypeId, "key-" + threadNumber));
+        List<Integer> statuses = statusesOf(runAtTheSameTime(THREAD_COUNT,
+                threadNumber -> claim(1L, singleTicketTypeId, "key-" + threadNumber)));
 
         assertThat(statuses).filteredOn(status -> status == 201).hasSize(1);
         assertThat(statuses).filteredOn(status -> status == 409).hasSize(THREAD_COUNT - 1);
-        assertThat(claimRepository.countByTicketTypeIdAndOutcome(singleTicketTypeId,
-                ClaimOutcome.ISSUED)).isEqualTo(1);
+        assertThat(claimRepository.countIssued(singleTicketTypeId)).isEqualTo(1);
     }
 
     private long createTicketTypeWithCapacityOne() throws Exception {
@@ -72,25 +78,38 @@ class ClaimConcurrencyTest {
         return ticketTypeId;
     }
 
-    private int claimStatus(long eventId, long ticketTypeId, String idempotencyKey)
+    private static List<Integer> statusesOf(List<MockHttpServletResponse> responses) {
+        return responses.stream().map(MockHttpServletResponse::getStatus).toList();
+    }
+
+    private static Integer idIn(MockHttpServletResponse response) {
+        try {
+            return JsonPath.read(response.getContentAsString(), "$.id");
+        } catch (UnsupportedEncodingException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private MockHttpServletResponse claim(long eventId, long ticketTypeId, String idempotencyKey)
             throws Exception {
         String url = "/api/events/" + eventId + "/ticket-types/" + ticketTypeId + "/claims";
         return mockMvc.perform(post(url)
                         .header("Idempotency-Key", idempotencyKey)
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
-                .andReturn().getResponse().getStatus();
+                .andReturn().getResponse();
     }
 
     // Every thread waits on the start latch, so all requests are released together.
-    private List<Integer> runAtTheSameTime(int threadCount, ThreadTask task) throws Exception {
+    private List<MockHttpServletResponse> runAtTheSameTime(int threadCount, ThreadTask task)
+            throws Exception {
         ExecutorService executor = Executors.newFixedThreadPool(threadCount);
         CountDownLatch allThreadsReady = new CountDownLatch(threadCount);
         CountDownLatch startSignal = new CountDownLatch(1);
         try {
-            List<Future<Integer>> futures = new ArrayList<>();
+            List<Future<MockHttpServletResponse>> futures = new ArrayList<>();
             for (int threadNumber = 0; threadNumber < threadCount; threadNumber++) {
                 int number = threadNumber;
-                Callable<Integer> request = () -> {
+                Callable<MockHttpServletResponse> request = () -> {
                     allThreadsReady.countDown();
                     startSignal.await();
                     return task.run(number);
@@ -99,18 +118,19 @@ class ClaimConcurrencyTest {
             }
             allThreadsReady.await();
             startSignal.countDown();
-            List<Integer> statuses = new ArrayList<>();
-            for (Future<Integer> future : futures) {
-                statuses.add(future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            List<MockHttpServletResponse> responses = new ArrayList<>();
+            for (Future<MockHttpServletResponse> future : futures) {
+                responses.add(future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
             }
-            return statuses;
+            return responses;
         } finally {
             executor.shutdownNow();
+            executor.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         }
     }
 
     @FunctionalInterface
     private interface ThreadTask {
-        int run(int threadNumber) throws Exception;
+        MockHttpServletResponse run(int threadNumber) throws Exception;
     }
 }

@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.Instant;
 
@@ -365,7 +366,7 @@ class ClaimApiTest {
         claim(EVENT_ID, TICKET_TYPE_ID, "key-1", bodyFor("Ama Mensah", "ama@example.com"));
         claim(EVENT_ID, TICKET_TYPE_ID, "key-2", bodyFor("Kofi Boateng", "kofi@example.com"));
 
-        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID)))
+        mockMvc.perform(listClaims(EVENT_ID, TICKET_TYPE_ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].id").value(1))
@@ -374,7 +375,7 @@ class ClaimApiTest {
 
     @Test
     void shouldReturnAnEmptyListWhenThereAreNoClaims() throws Exception {
-        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID)))
+        mockMvc.perform(listClaims(EVENT_ID, TICKET_TYPE_ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
     }
@@ -385,7 +386,7 @@ class ClaimApiTest {
         claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY);
         cancel(EVENT_ID, TICKET_TYPE_ID, 1L);
 
-        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID)))
+        mockMvc.perform(listClaims(EVENT_ID, TICKET_TYPE_ID))
                 .andExpect(jsonPath("$.length()").value(TICKET_TYPE_CAPACITY + 1))
                 .andExpect(jsonPath("$[0].outcome").value("CANCELLED"))
                 .andExpect(jsonPath("$[5].outcome").value("SOLD_OUT"));
@@ -396,7 +397,7 @@ class ClaimApiTest {
         claimEveryTicketOfTheTicketType();
         claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY);
 
-        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID)).param("outcome", "SOLD_OUT"))
+        mockMvc.perform(listClaims(EVENT_ID, TICKET_TYPE_ID).param("outcome", "SOLD_OUT"))
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].outcome").value("SOLD_OUT"));
     }
@@ -406,7 +407,7 @@ class ClaimApiTest {
         claim(EVENT_ID, TICKET_TYPE_ID, "key-1", bodyFor("Ama Mensah", "ama@example.com"));
         claim(EVENT_ID, TICKET_TYPE_ID, "key-2", bodyFor("Kofi Boateng", "kofi@example.com"));
 
-        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID))
+        mockMvc.perform(listClaims(EVENT_ID, TICKET_TYPE_ID)
                         .param("buyerEmail", "KOFI@Example.com"))
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].buyerName").value("Kofi Boateng"));
@@ -414,22 +415,45 @@ class ClaimApiTest {
 
     @Test
     void shouldReturn400WhenTheOutcomeFilterIsUnknown() throws Exception {
-        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID)).param("outcome", "REFUNDED"))
-                .andExpect(status().isBadRequest());
+        mockMvc.perform(listClaims(EVENT_ID, TICKET_TYPE_ID).param("outcome", "REFUNDED"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid value for 'outcome'"));
+    }
+
+    @Test
+    void shouldReturn400WhenTheClaimIdIsNotANumber() throws Exception {
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID) + "/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid value for 'claimId'"));
+    }
+
+    @Test
+    void shouldReturn404ForTheClaimsOfADeletedTicketTypeButKeepNothingReachable()
+            throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
+        mockMvc.perform(delete("/api/events/" + EVENT_ID + "/ticket-types/" + TICKET_TYPE_ID))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(listClaims(EVENT_ID, TICKET_TYPE_ID))
+                .andExpect(status().isNotFound());
     }
 
     @Test
     void shouldReturn404WhenListingTheClaimsOfAnUnknownTicketType() throws Exception {
-        mockMvc.perform(get(claimsUrl(EVENT_ID, 99L))).andExpect(status().isNotFound());
+        mockMvc.perform(listClaims(EVENT_ID, 99L)).andExpect(status().isNotFound());
     }
 
     @Test
     void shouldReturn404WhenListingTheClaimsOfAnUnknownEvent() throws Exception {
-        mockMvc.perform(get(claimsUrl(99L, TICKET_TYPE_ID))).andExpect(status().isNotFound());
+        mockMvc.perform(listClaims(99L, TICKET_TYPE_ID)).andExpect(status().isNotFound());
     }
 
     private ResultActions cancel(long eventId, long ticketTypeId, long claimId) throws Exception {
         return mockMvc.perform(post(claimsUrl(eventId, ticketTypeId) + "/" + claimId + "/cancel"));
+    }
+
+    private static MockHttpServletRequestBuilder listClaims(long eventId, long ticketTypeId) {
+        return get(claimsUrl(eventId, ticketTypeId));
     }
 
     private long claimIdOfKey(String idempotencyKey) {
@@ -457,7 +481,7 @@ class ClaimApiTest {
     }
 
     private long issuedClaimCount() {
-        return claimRepository.countByTicketTypeIdAndOutcome(TICKET_TYPE_ID, ClaimOutcome.ISSUED);
+        return claimRepository.countIssued(TICKET_TYPE_ID);
     }
 
     private static String claimsUrl(long eventId, long ticketTypeId) {

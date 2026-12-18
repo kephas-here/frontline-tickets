@@ -40,6 +40,11 @@ public class Claim {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getCancelledAt() { return cancelledAt; }
 
+    public Claim withId(Long newId) {
+        return new Claim(newId, idempotencyKey, requestFingerprint, eventId, ticketTypeId,
+                buyerName, buyerEmail, outcome, createdAt, cancelledAt);
+    }
+
     public Claim cancel(Instant cancellationTime) {
         return new Claim(id, idempotencyKey, requestFingerprint, eventId, ticketTypeId, buyerName,
                 buyerEmail, ClaimOutcome.CANCELLED, createdAt, cancellationTime);
