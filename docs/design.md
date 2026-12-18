@@ -49,7 +49,7 @@ Errors keep the existing `ApiError` shape. I chose 200 for a replay because noth
 
 ## What happens when the same request is sent twice
 
-The `Idempotency-Key` identifies one purchase attempt. I store it on the claim, together with a SHA-256 fingerprint of `ticketTypeId|buyerName|buyerEmail`.
+The `Idempotency-Key` identifies one purchase attempt. I store it on the claim, together with a SHA-256 fingerprint of `ticketTypeId|buyerName|buyerEmail`, after normalising (see the last section).
 
 I decided the key is what says "this is a retry". The fingerprint is only a safety check that the retry has the same content. I could not use the fingerprint alone, because two different buyers can send identical bodies and both deserve a ticket.
 
@@ -77,6 +77,6 @@ After the retry there is still exactly one claim, one ticket issued and four lef
 
 ## Small decisions I made
 
-- **Fingerprint is exact.** I do not trim or lower-case anything, so `Ama@x.com` and `ama@x.com` count as different requests. It keeps the code simple and easy to explain.
+- **Input is normalised.** Before I build the fingerprint (and before I store the claim) I trim the buyer name and the email, and I lower-case the email. So `Ama@x.com` and ` ama@x.com ` count as the same request, and a retry with slightly different typing is still recognised as a retry. I do not lower-case the name, because it is the buyer's own text.
 - **Replays are answered first.** A replay is answered from the stored claim in step 1, before the event is looked up. So a replay still returns 200 even if the event was deleted afterwards. That is correct, because the purchase did happen.
-- **Lowered capacity.** If an organiser lowers a ticket type's capacity below what is already issued, new claims get 409. I do not revoke tickets that were already issued.
+- **Lowered capacity.** An organiser can change a ticket type's capacity later with the existing update endpoint. Say 5 tickets were issued and the capacity is then lowered to 3. Nothing is deleted, because those buyers already hold valid tickets, and revoking them would be a refund and support problem that this feature should not cause silently. What changes is the check for new claims. I count the `ISSUED` claims (5) and compare with the capacity (3). The rule is "refuse when issued is greater than or equal to capacity", so 5 >= 3 is true and every new claim gets 409 sold out. The ticket type stays closed until the capacity goes above the number issued. I wrote the check as `>=` and not `==` for exactly this reason: with `==` the count would jump past 3 and the check would never trigger again.
