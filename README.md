@@ -1,19 +1,21 @@
 # Frontline Tickets: Events API
 
-Starter repository for the **Spring Web Fundamentals** applied lab. Read the lab
-brief alongside this repository; it explains the business, what you must deliver,
-and how your work is assessed.
+A Spring Boot API for Frontline Tickets that lists events and the ticket types on sale,
+and lets a buyer claim a ticket safely: a retried request never issues a second ticket, a
+sold-out ticket type is refused clearly, and every attempt is kept so a disputed purchase
+can be reconstructed.
 
 ## What this is
 
-The working, layered Spring Boot API (Spring Boot 4.1, JDK 21) that Frontline Tickets'
-website uses today to list events and the ticket types on sale: controller, service and
-repository layers, request and response DTOs with validation, and a global error handler.
-It stores data in memory.
+A layered Spring Boot 4.1 API (controller, service and repository layers, request and
+response DTOs with validation, and a global error handler). It stores data in memory, so
+everything is lost when the application stops, and the claim locking only works inside one
+running instance.
 
 ## Running it
 
-Needs JDK 21 and Maven.
+Needs JDK 21 or newer and Maven. The project compiles for Java 21 (`java.version` in
+`pom.xml`), and the tests were run with Maven 3.9.16 on JDK 25.0.5.
 
 ```bash
 mvn spring-boot:run      # starts the API on http://localhost:8080
@@ -68,7 +70,7 @@ curl -i -X POST http://localhost:8080/api/events/2/ticket-types/3/claims \
 
 Send a new `Idempotency-Key` for each new purchase and reuse it only to retry.
 
-## Claim history and cancelling
+## Improvement beyond the brief: claim history and cancelling
 
 ```bash
 # Everything that happened on a ticket type, oldest first (refusals and cancellations included)
@@ -85,14 +87,60 @@ curl -X POST "http://localhost:8080/api/events/2/ticket-types/3/claims/1/cancel"
 Cancelling twice is safe (200). Cancelling a sold-out refusal gives 409. A claim's outcome is
 `ISSUED`, `SOLD_OUT` or `CANCELLED`, and only `ISSUED` claims use up capacity.
 
+## Security and data exposure
+
+The API has no authentication, as before. The claim history list returns every buyer's name
+and email for a ticket type, so run it only inside a trusted network or put authentication in
+front of it. Buyer names are limited to 100 characters and emails to 254. The claim service
+logs claim and ticket type ids only, never buyer details.
+
+## Behaviour I changed on purpose
+
+- `GET .../claims/{claimId}` returns any claim (issued, cancelled or a sold-out refusal),
+  because the history needs it. It was written to return only issued claims.
+- `ClaimResponse` gained `outcome` and `cancelledAt`. No field was removed or renamed.
+- An unknown `outcome` filter on the list returns Spring's standard 400, not the `ApiError`
+  shape. A global handler would also have changed how the existing endpoints answer a bad id.
+
+The event and ticket type endpoints, their tests and their OpenAPI description are unchanged.
+
 ## Testing
 
 ```bash
 mvn test
 ```
 
-This runs the 12 existing tests and the claim tests, including two concurrency
-tests that send 20 requests at the same moment.
+This runs 62 tests: the 12 existing ones, 47 claim tests (including two concurrency tests
+that send 20 requests at the same moment) and 3 fingerprint tests. Details are in
+[docs/test-note.md](docs/test-note.md).
+
+## Project layout
+
+```
+src/main/java/com/frontline/tickets/
+  TicketsApiApplication.java
+  config/      ClockConfig
+  controller/  EventController, TicketTypeController, ClaimController
+  dto/         Event*, TicketType* and Claim* request, response and result records
+  exception/   NotFoundException, SoldOutException, IdempotencyConflictException,
+               InvalidIdempotencyKeyException, ClaimCancelledException,
+               ClaimNotCancellableException
+  model/       Event, TicketType, Claim, ClaimOutcome
+  repository/  EventRepository, TicketTypeRepository, ClaimRepository
+  service/     EventService, TicketTypeService, ClaimService, ClaimFingerprint
+  web/         GlobalExceptionHandler
+src/test/java/com/frontline/tickets/
+  EventApiTest, TicketTypeApiTest      the original tests, unchanged
+  ClaimApiTest, ClaimConcurrencyTest   the claim tests
+  service/ClaimFingerprintTest
+docs/          DESIGN.md, RATIONALE.md, test-note.md, openapi.json
+```
+
+## Order of work
+
+Commits, oldest first: `67b5542` starter kit, `c6f7d41` design written before any code,
+`55ea16f` first claim code, `3dbe53c` claim controller, `c3b96a9` claim tests. The
+improvement follows the same order: `e10fb7e` design, `cdc4c6a` code, `d0639d1` tests.
 
 ## Documentation
 

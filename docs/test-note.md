@@ -4,7 +4,7 @@
 
 All tests use the same style as the existing ones: `@SpringBootTest`, `MockMvc`, and a fresh application context for each test (`@DirtiesContext`), so the seed data is always the same.
 
-**`ClaimApiTest` (42 tests)**
+**`ClaimApiTest` (45 tests)**
 
 | Area | What is checked |
 |---|---|
@@ -12,11 +12,15 @@ All tests use the same style as the existing ones: `@SpringBootTest`, `MockMvc`,
 | Replay | Same key and same body gives 200 and the same claim id. Only one ticket is issued. A replay that differs only in email case or name spaces still counts as the same request. Two different keys with the same body give two tickets |
 | Key clash | Same key with a different body gives 409. Same key on a different ticket type gives 409 |
 | Sold out | 409 when the ticket type is full. The same key replayed gives 409 again. The refusal is stored in the history as `SOLD_OUT` and does not use up capacity. An already issued claim replayed after the sell-out still gives 200 |
-| Not found | 404 for an unknown event, an unknown ticket type, a ticket type under another event, and a ticket type whose event was deleted |
-| Validation | 400 with field detail for a blank name and for a bad email. 400 for a missing, blank or over-long `Idempotency-Key` |
+| Not found | 404, with the exact error message, for an unknown event, an unknown ticket type, a ticket type under another event, and a ticket type whose event was deleted |
+| Validation | 400 with field detail for a blank name, a name over 100 characters, a bad email and an email over 254 characters. 400 for a missing, blank or over-long `Idempotency-Key`. A key of exactly 255 characters is accepted |
 | GET one claim | 200 for an issued claim (with its outcome) and for a sold-out refusal. 404 for a missing claim and for the wrong ticket type |
 | Cancel | 200 and the claim becomes `CANCELLED` with a `cancelledAt` time. The ticket is given back, so a claim that was refused for sold out can succeed afterwards. Cancelling twice is 200 and changes nothing. Cancelling a sold-out refusal is 409. Replaying the key of a cancelled claim is 409 and issues nothing. 404 for a missing claim or the wrong ticket type |
 | History list | Oldest first. Includes sold-out refusals and cancelled claims. Empty list when there are no claims. Filter by `outcome` and by `buyerEmail` ignoring case. 400 for an unknown outcome. 404 for an unknown event or ticket type |
+
+**`ClaimFingerprintTest` (3 tests)**
+
+Plain unit tests. The same request gives the same fingerprint, a different ticket type gives a different one, and moving a character across the name and email boundary (name `A;B` with email `c` against name `A` with email `B;c`) gives a different one.
 
 **`ClaimConcurrencyTest` (2 tests)**
 

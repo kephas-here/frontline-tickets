@@ -51,8 +51,8 @@ There is no amount in the body. The price comes from the ticket type, so the cli
 | Field | Rule |
 |---|---|
 | `Idempotency-Key` (header) | Required, 1 to 255 characters. The client makes a new one per purchase attempt, for example a UUID, and reuses it only when retrying |
-| `buyerName` | Required, not blank |
-| `buyerEmail` | Required, not blank, valid email |
+| `buyerName` | Required, not blank, at most 100 characters |
+| `buyerEmail` | Required, not blank, valid email, at most 254 characters (the longest valid address) |
 
 ### Response (201 or 200)
 
@@ -104,7 +104,7 @@ Errors keep the existing `ApiError` shape. I chose 200 for a replay because noth
 
 ## What happens when the same request is sent twice
 
-The `Idempotency-Key` identifies one purchase attempt. I store it on the claim, together with a SHA-256 fingerprint of `ticketTypeId|buyerName|buyerEmail`, after normalising (see the last section).
+The `Idempotency-Key` identifies one purchase attempt. I store it on the claim, together with a SHA-256 fingerprint of the ticket type id, the buyer name and the buyer email, after normalising (see the last section). Each text is written with its length in front of it, for example `3:9:Ama Mensah;15:ama@example.com;`, so a name or email that contains a separator character can never look like a different request.
 
 I decided the key is what says "this is a retry". The fingerprint is only a safety check that the retry has the same content. I could not use the fingerprint alone, because two different buyers can send identical bodies and both deserve a ticket.
 
