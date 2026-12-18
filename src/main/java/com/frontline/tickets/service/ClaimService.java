@@ -15,14 +15,12 @@ import com.frontline.tickets.model.TicketType;
 import com.frontline.tickets.repository.ClaimRepository;
 import com.frontline.tickets.repository.EventRepository;
 import com.frontline.tickets.repository.TicketTypeRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -32,8 +30,8 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class ClaimService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(ClaimService.class);
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 255;
-    private static final String FINGERPRINT_SEPARATOR = "|";
 
     private final ClaimRepository claims;
     private final TicketTypeRepository ticketTypes;
@@ -41,8 +39,8 @@ public class ClaimService {
     private final Clock clock;
     private final Map<Long, Object> locksByTicketTypeId = new ConcurrentHashMap<>();
 
-    public ClaimService(ClaimRepository claims, TicketTypeRepository ticketTypes, EventRepository events,
-                        Clock clock) {
+    public ClaimService(ClaimRepository claims, TicketTypeRepository ticketTypes,
+                        EventRepository events, Clock clock) {
         this.claims = claims;
         this.ticketTypes = ticketTypes;
         this.events = events;
@@ -50,15 +48,16 @@ public class ClaimService {
     }
 
     /**
-     * Order: check the key without a lock, resolve event and ticket type, take the ticket type's lock,
-     * check the key again, then count and save. The lock makes "count, then save" one step, so the last
-     * ticket cannot be sold twice.
+     * Order: check the key without a lock, resolve event and ticket type, take the ticket
+     * type's lock, check the key again, then count and save. The lock makes "count, then
+     * save" one step, so the last ticket cannot be sold twice.
      */
-    public ClaimResult claimTicket(Long eventId, Long ticketTypeId, String idempotencyKey, ClaimRequest request) {
+    public ClaimResult claimTicket(Long eventId, Long ticketTypeId, String idempotencyKey,
+                                   ClaimRequest request) {
         requireValidIdempotencyKey(idempotencyKey);
         String buyerName = request.buyerName().trim();
         String buyerEmail = normaliseEmail(request.buyerEmail());
-        String fingerprint = fingerprint(ticketTypeId, buyerName, buyerEmail);
+        String fingerprint = ClaimFingerprint.of(ticketTypeId, buyerName, buyerEmail);
 
         Optional<Claim> earlierAttempt = claims.findByIdempotencyKey(idempotencyKey);
         if (earlierAttempt.isPresent()) {
@@ -80,16 +79,18 @@ public class ClaimService {
         return toResponse(findClaim(ticketTypeId, claimId));
     }
 
-    public List<ClaimResponse> list(Long eventId, Long ticketTypeId, ClaimOutcome outcome, String buyerEmail) {
+    public List<ClaimResponse> list(Long eventId, Long ticketTypeId, ClaimOutcome outcome,
+                                    String buyerEmail) {
         findTicketType(eventId, ticketTypeId);
         return claims.findByTicketTypeId(ticketTypeId).stream()
                 .filter(claim -> outcome == null || claim.getOutcome() == outcome)
-                .filter(claim -> buyerEmail == null || claim.getBuyerEmail().equals(normaliseEmail(buyerEmail)))
+                .filter(claim -> buyerEmail == null
+                        || claim.getBuyerEmail().equals(normaliseEmail(buyerEmail)))
                 .map(ClaimService::toResponse)
                 .toList();
     }
 
-    /** Takes the same lock as claiming, so a claim that is counting tickets never sees a half-done cancel. */
+    /** Takes the same lock as claiming, so a claim that is counting never sees a half cancel. */
     public ClaimResponse cancel(Long eventId, Long ticketTypeId, Long claimId) {
         findTicketType(eventId, ticketTypeId);
         synchronized (lockFor(ticketTypeId)) {
@@ -99,11 +100,17 @@ public class ClaimService {
 
     private Claim cancelIfIssued(Claim claim) {
         return switch (claim.getOutcome()) {
-            case ISSUED -> claims.replace(claim.cancel(Instant.now(clock)));
+            case ISSUED -> cancelIssuedClaim(claim);
             case CANCELLED -> claim;
             case SOLD_OUT -> throw new ClaimNotCancellableException(
-                    "Claim " + claim.getId() + " was a sold-out refusal, so there is no ticket to cancel");
+                    "Claim " + claim.getId() + " was a sold-out refusal, so no ticket to cancel");
         };
+    }
+
+    private Claim cancelIssuedClaim(Claim claim) {
+        Claim cancelledClaim = claims.replace(claim.cancel(Instant.now(clock)));
+        LOGGER.info("Cancelled claim {} of ticket type {}", claim.getId(), claim.getTicketTypeId());
+        return cancelledClaim;
     }
 
     private Claim findClaim(Long ticketTypeId, Long claimId) {
@@ -112,22 +119,29 @@ public class ClaimService {
                 .orElseThrow(() -> new NotFoundException("Claim " + claimId + " not found"));
     }
 
-    private ClaimResult recordNewAttempt(TicketType ticketType, String idempotencyKey, String fingerprint,
-                                         String buyerName, String buyerEmail) {
-        ClaimOutcome outcome = hasCapacityRemaining(ticketType) ? ClaimOutcome.ISSUED : ClaimOutcome.SOLD_OUT;
-        Claim attempt = new Claim(claims.nextId(), idempotencyKey, fingerprint, ticketType.getEventId(),
-                ticketType.getId(), buyerName, buyerEmail, outcome, Instant.now(clock), null);
+    private ClaimResult recordNewAttempt(TicketType ticketType, String idempotencyKey,
+                                         String fingerprint, String buyerName, String buyerEmail) {
+        ClaimOutcome outcome = hasCapacityRemaining(ticketType)
+                ? ClaimOutcome.ISSUED : ClaimOutcome.SOLD_OUT;
+        Claim attempt = new Claim(claims.nextId(), idempotencyKey, fingerprint,
+                ticketType.getEventId(), ticketType.getId(), buyerName, buyerEmail, outcome,
+                Instant.now(clock), null);
 
         Optional<Claim> claimHoldingKey = claims.putIfAbsent(attempt);
         if (claimHoldingKey.isPresent()) {
             return replay(claimHoldingKey.get(), fingerprint);
         }
+        LOGGER.info("Recorded claim {} of ticket type {} as {}",
+                attempt.getId(), attempt.getTicketTypeId(), outcome);
         return toResult(attempt, true);
     }
 
     private ClaimResult replay(Claim earlierClaim, String fingerprint) {
         if (!earlierClaim.getRequestFingerprint().equals(fingerprint)) {
-            throw new IdempotencyConflictException("This Idempotency-Key was already used with a different request");
+            LOGGER.warn("Idempotency key of claim {} was reused with a different request",
+                    earlierClaim.getId());
+            throw new IdempotencyConflictException(
+                    "This Idempotency-Key was already used with a different request");
         }
         return toResult(earlierClaim, false);
     }
@@ -137,14 +151,15 @@ public class ClaimService {
             throw new SoldOutException("Ticket type " + claim.getTicketTypeId() + " is sold out");
         }
         if (claim.getOutcome() == ClaimOutcome.CANCELLED) {
-            throw new ClaimCancelledException(
-                    "Claim " + claim.getId() + " was cancelled, use a new Idempotency-Key to claim again");
+            throw new ClaimCancelledException("Claim " + claim.getId()
+                    + " was cancelled, use a new Idempotency-Key to claim again");
         }
         return new ClaimResult(toResponse(claim), isNewlyIssued);
     }
 
     private boolean hasCapacityRemaining(TicketType ticketType) {
-        long issuedCount = claims.countByTicketTypeIdAndOutcome(ticketType.getId(), ClaimOutcome.ISSUED);
+        long issuedCount = claims.countByTicketTypeIdAndOutcome(ticketType.getId(),
+                ClaimOutcome.ISSUED);
         return issuedCount < ticketType.getCapacity();
     }
 
@@ -172,22 +187,14 @@ public class ClaimService {
         }
         if (idempotencyKey.length() > MAX_IDEMPOTENCY_KEY_LENGTH) {
             throw new InvalidIdempotencyKeyException(
-                    "Idempotency-Key must be at most " + MAX_IDEMPOTENCY_KEY_LENGTH + " characters");
-        }
-    }
-
-    private static String fingerprint(Long ticketTypeId, String buyerName, String buyerEmail) {
-        String content = ticketTypeId + FINGERPRINT_SEPARATOR + buyerName + FINGERPRINT_SEPARATOR + buyerEmail;
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 is not available", ex);
+                    "Idempotency-Key must be at most " + MAX_IDEMPOTENCY_KEY_LENGTH
+                            + " characters");
         }
     }
 
     static ClaimResponse toResponse(Claim claim) {
-        return new ClaimResponse(claim.getId(), claim.getEventId(), claim.getTicketTypeId(), claim.getBuyerName(),
-                claim.getBuyerEmail(), claim.getOutcome(), claim.getCreatedAt(), claim.getCancelledAt());
+        return new ClaimResponse(claim.getId(), claim.getEventId(), claim.getTicketTypeId(),
+                claim.getBuyerName(), claim.getBuyerEmail(), claim.getOutcome(),
+                claim.getCreatedAt(), claim.getCancelledAt());
     }
 }
