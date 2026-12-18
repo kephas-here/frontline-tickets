@@ -1,11 +1,11 @@
 package com.frontline.tickets.controller;
 
+import com.frontline.tickets.dto.ApiError;
 import com.frontline.tickets.dto.ClaimRequest;
 import com.frontline.tickets.dto.ClaimResponse;
 import com.frontline.tickets.dto.ClaimResult;
 import com.frontline.tickets.model.ClaimOutcome;
 import com.frontline.tickets.service.ClaimService;
-import com.frontline.tickets.web.GlobalExceptionHandler.ApiError;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -57,8 +57,7 @@ public class ClaimController {
     @PostMapping
     public ResponseEntity<ClaimResponse> claim(
             @PathVariable Long eventId, @PathVariable Long ticketTypeId,
-            @Parameter(description = "Unique per purchase attempt, 1 to 255 characters. "
-                    + "Reuse it only to retry.")
+            @Parameter(description = "Unique per purchase attempt. Reuse it only to retry.")
             @RequestHeader(IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
             @Valid @RequestBody ClaimRequest request) {
         ClaimResult result = service.claimTicket(eventId, ticketTypeId, idempotencyKey, request);
@@ -74,7 +73,8 @@ public class ClaimController {
             description = "The claim history, oldest first. It includes sold-out refusals "
                     + "and cancelled claims.")
     @ApiResponse(responseCode = "200", description = "The claims, possibly none")
-    @ApiResponse(responseCode = "400", description = "Unknown outcome filter")
+    @ApiResponse(responseCode = "400", description = "Unknown outcome filter",
+            content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "Event or ticket type not found",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @GetMapping
