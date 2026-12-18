@@ -14,9 +14,9 @@ public class Claim {
     private final Instant createdAt;
     private final Instant cancelledAt;
 
-    public Claim(Long id, String idempotencyKey, String requestFingerprint, Long eventId, Long ticketTypeId,
-                 String buyerName, String buyerEmail, ClaimOutcome outcome, Instant createdAt,
-                 Instant cancelledAt) {
+    public Claim(Long id, String idempotencyKey, String requestFingerprint, Long eventId,
+                 Long ticketTypeId, String buyerName, String buyerEmail, ClaimOutcome outcome,
+                 Instant createdAt, Instant cancelledAt) {
         this.id = id;
         this.idempotencyKey = idempotencyKey;
         this.requestFingerprint = requestFingerprint;
@@ -41,7 +41,7 @@ public class Claim {
     public Instant getCancelledAt() { return cancelledAt; }
 
     public Claim cancel(Instant cancellationTime) {
-        return new Claim(id, idempotencyKey, requestFingerprint, eventId, ticketTypeId, buyerName, buyerEmail,
-                ClaimOutcome.CANCELLED, createdAt, cancellationTime);
+        return new Claim(id, idempotencyKey, requestFingerprint, eventId, ticketTypeId, buyerName,
+                buyerEmail, ClaimOutcome.CANCELLED, createdAt, cancellationTime);
     }
 }

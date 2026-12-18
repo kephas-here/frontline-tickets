@@ -39,23 +39,28 @@ public class ClaimController {
     public ClaimController(ClaimService service) { this.service = service; }
 
     @Operation(summary = "Claim one ticket of a ticket type",
-            description = "Safe to retry: the same Idempotency-Key with the same request never issues a second ticket.")
-    @ApiResponse(responseCode = "201", description = "Ticket issued; Location points at the new claim")
-    @ApiResponse(responseCode = "200", description = "Replay of an earlier request; the original claim is returned")
-    @ApiResponse(responseCode = "400", description = "Invalid body, or missing or invalid Idempotency-Key",
+            description = "Safe to retry: the same Idempotency-Key with the same request "
+                    + "never issues a second ticket.")
+    @ApiResponse(responseCode = "201",
+            description = "Ticket issued; Location points at the new claim")
+    @ApiResponse(responseCode = "200",
+            description = "Replay of an earlier request; the original claim is returned")
+    @ApiResponse(responseCode = "400",
+            description = "Invalid body, or missing or invalid Idempotency-Key",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "404", description = "Event or ticket type not found",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "409",
-            description = "Ticket type is sold out, the key was already used with a different request, "
-                    + "or the key belongs to a cancelled claim",
+            description = "Ticket type is sold out, the key was already used with a different "
+                    + "request, or the key belongs to a cancelled claim",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @PostMapping
-    public ResponseEntity<ClaimResponse> claim(@PathVariable Long eventId, @PathVariable Long ticketTypeId,
-                                               @Parameter(description = "Unique per purchase attempt, 1 to 255 "
-                                                       + "characters. Reuse it only to retry.")
-                                               @RequestHeader(IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
-                                               @Valid @RequestBody ClaimRequest request) {
+    public ResponseEntity<ClaimResponse> claim(
+            @PathVariable Long eventId, @PathVariable Long ticketTypeId,
+            @Parameter(description = "Unique per purchase attempt, 1 to 255 characters. "
+                    + "Reuse it only to retry.")
+            @RequestHeader(IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
+            @Valid @RequestBody ClaimRequest request) {
         ClaimResult result = service.claimTicket(eventId, ticketTypeId, idempotencyKey, request);
         if (!result.isNewlyIssued()) {
             return ResponseEntity.ok(result.claim());
@@ -66,24 +71,28 @@ public class ClaimController {
     }
 
     @Operation(summary = "List the claims of a ticket type",
-            description = "The claim history, oldest first. It includes sold-out refusals and cancelled claims.")
+            description = "The claim history, oldest first. It includes sold-out refusals "
+                    + "and cancelled claims.")
     @ApiResponse(responseCode = "200", description = "The claims, possibly none")
     @ApiResponse(responseCode = "400", description = "Unknown outcome filter")
     @ApiResponse(responseCode = "404", description = "Event or ticket type not found",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @GetMapping
-    public List<ClaimResponse> list(@PathVariable Long eventId, @PathVariable Long ticketTypeId,
-                                    @Parameter(description = "Only claims with this outcome")
-                                    @RequestParam(required = false) ClaimOutcome outcome,
-                                    @Parameter(description = "Only claims of this buyer email, ignoring case")
-                                    @RequestParam(required = false) String buyerEmail) {
+    public List<ClaimResponse> list(
+            @PathVariable Long eventId, @PathVariable Long ticketTypeId,
+            @Parameter(description = "Only claims with this outcome")
+            @RequestParam(required = false) ClaimOutcome outcome,
+            @Parameter(description = "Only claims of this buyer email, ignoring case")
+            @RequestParam(required = false) String buyerEmail) {
         return service.list(eventId, ticketTypeId, outcome, buyerEmail);
     }
 
     @Operation(summary = "Fetch one claim",
-            description = "Returns the claim whatever its outcome: issued, cancelled or a sold-out refusal.")
+            description = "Returns the claim whatever its outcome: issued, cancelled or a "
+                    + "sold-out refusal.")
     @ApiResponse(responseCode = "200", description = "The claim")
-    @ApiResponse(responseCode = "404", description = "Event, ticket type or claim not found, or ids do not match",
+    @ApiResponse(responseCode = "404",
+            description = "Event, ticket type or claim not found, or ids do not match",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @GetMapping("/{claimId}")
     public ClaimResponse get(@PathVariable Long eventId, @PathVariable Long ticketTypeId,
@@ -94,9 +103,11 @@ public class ClaimController {
     @Operation(summary = "Cancel an issued claim and give the ticket back",
             description = "The claim stays in the history as CANCELLED. Cancelling twice is safe.")
     @ApiResponse(responseCode = "200", description = "The cancelled claim")
-    @ApiResponse(responseCode = "404", description = "Event, ticket type or claim not found, or ids do not match",
+    @ApiResponse(responseCode = "404",
+            description = "Event, ticket type or claim not found, or ids do not match",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
-    @ApiResponse(responseCode = "409", description = "The claim is a sold-out refusal, so there is no ticket to cancel",
+    @ApiResponse(responseCode = "409",
+            description = "The claim is a sold-out refusal, so there is no ticket to cancel",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @PostMapping("/{claimId}/cancel")
     public ClaimResponse cancel(@PathVariable Long eventId, @PathVariable Long ticketTypeId,

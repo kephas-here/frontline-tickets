@@ -41,7 +41,8 @@ public class ClaimRepository {
 
     public long countByTicketTypeIdAndOutcome(Long ticketTypeId, ClaimOutcome outcome) {
         return claimsById.values().stream()
-                .filter(claim -> claim.getTicketTypeId().equals(ticketTypeId) && claim.getOutcome() == outcome)
+                .filter(claim -> claim.getTicketTypeId().equals(ticketTypeId)
+                        && claim.getOutcome() == outcome)
                 .count();
     }
 
