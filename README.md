@@ -2,8 +2,8 @@
 
 A Spring Boot API for Frontline Tickets that lists events and the ticket types on sale,
 and lets a buyer claim a ticket safely: a retried request never issues a second ticket, a
-sold-out ticket type is refused clearly, and every attempt is kept so a disputed purchase
-can be reconstructed.
+sold-out ticket type is refused clearly, and every attempt is kept, including refusals,
+and can be fetched by id.
 
 ## What this is
 
@@ -41,7 +41,6 @@ OpenAPI spec is at `http://localhost:8080/v3/api-docs`. A saved copy is in
 | PUT | `/api/events/{eventId}/ticket-types/{id}` | Change a ticket type |
 | DELETE | `/api/events/{eventId}/ticket-types/{id}` | Remove a ticket type |
 | POST | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | Claim one ticket (needs an `Idempotency-Key` header) |
-| GET | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | List the claim history (optional `outcome` and `buyerEmail` filters) |
 | GET | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}` | Fetch one claim, whatever its outcome |
 | POST | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}/cancel` | Cancel an issued claim and give the ticket back |
 
@@ -70,17 +69,10 @@ curl -i -X POST http://localhost:8080/api/events/2/ticket-types/3/claims \
 
 Send a new `Idempotency-Key` for each new purchase and reuse it only to retry.
 
-## Improvement beyond the brief: claim history and cancelling
+## Improvement beyond the brief: cancelling a claim
 
 ```bash
-# Everything that happened on a ticket type, oldest first (refusals and cancellations included)
-curl "http://localhost:8080/api/events/2/ticket-types/3/claims"
-
-# Only the sold-out refusals, or only one buyer
-curl "http://localhost:8080/api/events/2/ticket-types/3/claims?outcome=SOLD_OUT"
-curl "http://localhost:8080/api/events/2/ticket-types/3/claims?buyerEmail=ama@example.com"
-
-# Cancel claim 1: the claim stays in the history as CANCELLED and the ticket becomes available again
+# Cancel claim 1: the claim is kept as CANCELLED and the ticket becomes available again
 curl -X POST "http://localhost:8080/api/events/2/ticket-types/3/claims/1/cancel"
 ```
 
@@ -89,17 +81,16 @@ Cancelling twice is safe (200). Cancelling a sold-out refusal gives 409. A claim
 
 ## Security and data exposure
 
-The API has no authentication, as before. The claim history list returns every buyer's name
-and email for a ticket type, so run it only inside a trusted network or put authentication in
-front of it. Buyer names are limited to 100 characters and emails to 254. The claim service
+The API has no authentication, as before, so anyone who knows a claim id can fetch or cancel it.
+Run it inside a trusted network or put authentication in front of it. Buyer names are limited to 100 characters and emails to 254. The claim service
 logs claim and ticket type ids only, never buyer details.
 
 ## Behaviour I changed on purpose
 
 - `GET .../claims/{claimId}` returns any claim (issued, cancelled or a sold-out refusal),
-  because the history needs it. It was written to return only issued claims.
+  because a buyer must be able to see a cancelled claim. It was written to return only issued claims.
 - `ClaimResponse` gained `outcome` and `cancelledAt`. No field was removed or renamed.
-- A path or query value of the wrong type (for example `/events/abc` or `outcome=REFUNDED`) used to get Spring's
+- A path or query value of the wrong type (for example `/events/abc`) used to get Spring's
   default 400 body. It now gets the same `ApiError` body as every other error, with the status still 400.
 
 The event and ticket type endpoints, their tests and their OpenAPI description are unchanged.
@@ -110,8 +101,8 @@ The event and ticket type endpoints, their tests and their OpenAPI description a
 mvn test
 ```
 
-This runs 73 tests: the 12 existing ones, 47 claim API tests, 2 concurrency tests that send
-20 requests at the same moment, 6 repository tests and 6 fingerprint tests. Details are in
+This runs 64 tests: the 12 existing ones, 39 claim API tests, 2 concurrency tests that send
+20 requests at the same moment, 5 repository tests and 6 fingerprint tests. Details are in
 [docs/test-note.md](docs/test-note.md).
 
 ## Project layout

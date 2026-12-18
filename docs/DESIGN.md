@@ -28,7 +28,6 @@ I decided to store the sold-out refusals too, not only the successes. The busine
 |---|---|---|
 | `POST /api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | Claim one ticket. Needs header `Idempotency-Key` (1 to 255 characters). Body: `{buyerName, buyerEmail}` | `201` with `Location`, or `200` on a replay |
 | `GET /api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}` | Fetch one claim, whatever its outcome. It is what `Location` points at | `200` |
-| `GET /api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | List the claim history of a ticket type. Optional filters `outcome` and `buyerEmail` (see the improvement section) | `200` |
 | `POST /api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}/cancel` | Cancel an issued claim and give the ticket back (see the improvement section) | `200` |
 
 I made `Idempotency-Key` required on this POST only. The other POST endpoints stay as they are.
@@ -93,12 +92,10 @@ A sold-out refusal and the other errors use the existing `ApiError` shape instea
 | Same key replayed after the claim was cancelled | 409, the claim was cancelled |
 | Cancel an issued claim, or one already cancelled | 200, the claim |
 | Cancel a sold-out refusal | 409 |
-| List the claims of a ticket type | 200, possibly an empty list |
 | Unknown event, unknown ticket type, ticket type under another event, or event deleted but its ticket type still there | 404 |
 | Invalid body (blank name, bad email) | 400, with per-field detail in `fields` |
 | Missing, blank or too long `Idempotency-Key` | 400 |
-| GET, list or cancel of an unknown claim, event or ticket type, or ids that do not match | 404 |
-| Unknown `outcome` filter on the list | 400 |
+| GET or cancel of an unknown claim, event or ticket type, or ids that do not match | 404 |
 
 Errors keep the existing `ApiError` shape. I chose 200 for a replay because nothing new was created, and 409 for conflicts because the request clashes with what the server already holds.
 
@@ -130,17 +127,16 @@ Ticket type 3 ("Conference pass", capacity 5), no claims yet.
 
 After the retry there is still exactly one claim, one ticket issued and four left.
 
-## Improvement: claim history and cancelling a claim
+## Improvement: cancelling a claim
 
 ### Why
 
-Two business needs were still open. When a buyer disputes a purchase, support can see nothing, because the history is stored but there is no way to read it. And when a buyer cannot attend, there is no way to give the ticket back, so it stays lost for the event. I decided to add both, and they belong together: a cancelled claim must stay in the history, and cancelling must free the ticket.
+When a buyer cannot attend, there is no way to give the ticket back, so it stays lost for the event. I decided to add cancelling. A cancelled claim must stay on record, and cancelling must free the ticket.
 
-### New endpoints
+### New endpoint
 
 | Verb and URI | What it does | Success |
 |---|---|---|
-| `GET /api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | List the claims of a ticket type, oldest first. Optional filters: `outcome` (`ISSUED`, `SOLD_OUT`, `CANCELLED`) and `buyerEmail` | `200` |
 | `POST /api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}/cancel` | Cancel an issued claim and give the ticket back. No body | `200` with the claim |
 
 I used `POST .../cancel` and not `DELETE`, because nothing is deleted. The claim stays in the history with a new outcome.
@@ -150,7 +146,7 @@ I used `POST .../cancel` and not `DELETE`, because nothing is deleted. The claim
 - `ClaimOutcome` gets a third value, `CANCELLED`. Capacity still counts only `ISSUED` claims, so cancelling a claim frees its ticket with no change to the capacity rule. This is the same reason tiers need no rewrite.
 - A claim gets a `cancelledAt` time (empty until cancelled), so a dispute shows when it was cancelled.
 - `ClaimResponse` gets two new fields, `outcome` and `cancelledAt`. The old fields are unchanged, and the new ones are only added.
-- `GET .../claims/{claimId}` now returns any recorded claim, whether issued, cancelled or a sold-out refusal, because it is now the way to look at the history. It used to return only issued claims.
+- `GET .../claims/{claimId}` now returns any recorded claim, whether issued, cancelled or a sold-out refusal, because a buyer must be able to see a cancelled claim. It used to return only issued claims.
 
 ### Rules for cancelling
 
@@ -167,14 +163,9 @@ Cancelling takes the same per-ticket-type lock as claiming. Without it, a claim 
 
 If a buyer's key belongs to a claim that was later cancelled, sending that key again returns `409` ("this claim was cancelled, use a new Idempotency-Key"). It does not issue the ticket again and it does not return the dead ticket as a success. This matches the sold-out rule: the outcome stored under a key is fixed, and a buyer who wants a ticket again uses a new key.
 
-### History list
-
-- The list shows every outcome unless filtered, so it includes the `SOLD_OUT` refusals.
-- `buyerEmail` is lower-cased before matching, the same way claims are stored.
-- An unknown `outcome` value, or an id that is not a number, gives `400` with an `ApiError` body that names the field and does not repeat the value that was sent.
-- I did not add paging. For this lab the list is small, and I will say so in the test note.
-
 ## Small decisions I made
+
+- **Bad ids give an `ApiError`.** An id that is not a number gives `400` with an `ApiError` body that names the field and does not repeat the value that was sent.
 
 - **Input is normalised.** Before I build the fingerprint (and before I store the claim) I trim the buyer name and lower-case the email. So `Ama@x.com` and `ama@x.com` count as the same request, and a retry with slightly different typing is still recognised as a retry. I do not trim the email because the email validation already rejects an email with spaces around it. I do not lower-case the name, because it is the buyer's own text.
 - **Replays are answered first.** A replay is answered from the stored claim in step 1, before the event is looked up. So a replay still returns 200 even if the event was deleted afterwards. That is correct, because the purchase did happen.
