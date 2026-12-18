@@ -3,6 +3,7 @@ package com.frontline.tickets.controller;
 import com.frontline.tickets.dto.ClaimRequest;
 import com.frontline.tickets.dto.ClaimResponse;
 import com.frontline.tickets.dto.ClaimResult;
+import com.frontline.tickets.model.ClaimOutcome;
 import com.frontline.tickets.service.ClaimService;
 import com.frontline.tickets.web.GlobalExceptionHandler.ApiError;
 import io.swagger.v3.oas.annotations.Operation;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.util.List;
 
 @Tag(name = "Claims")
 @RestController
@@ -38,7 +40,7 @@ public class ClaimController {
     @ApiResponse(responseCode = "404", description = "Event or ticket type not found",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "409",
-            description = "Ticket type is sold out, or the key was already used with a different request",
+            description = "Ticket type is sold out, the key was already used with a different request, or the key belongs to a cancelled claim",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @PostMapping
     public ResponseEntity<ClaimResponse> claim(@PathVariable Long eventId, @PathVariable Long ticketTypeId,
@@ -54,7 +56,23 @@ public class ClaimController {
         return ResponseEntity.created(location).body(result.claim());
     }
 
-    @Operation(summary = "Fetch one issued claim")
+    @Operation(summary = "List the claims of a ticket type",
+            description = "The claim history, oldest first. It includes sold-out refusals and cancelled claims.")
+    @ApiResponse(responseCode = "200", description = "The claims, possibly none")
+    @ApiResponse(responseCode = "400", description = "Unknown outcome filter")
+    @ApiResponse(responseCode = "404", description = "Event or ticket type not found",
+            content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @GetMapping
+    public List<ClaimResponse> list(@PathVariable Long eventId, @PathVariable Long ticketTypeId,
+                                    @Parameter(description = "Only claims with this outcome")
+                                    @RequestParam(required = false) ClaimOutcome outcome,
+                                    @Parameter(description = "Only claims of this buyer email, ignoring case")
+                                    @RequestParam(required = false) String buyerEmail) {
+        return service.list(eventId, ticketTypeId, outcome, buyerEmail);
+    }
+
+    @Operation(summary = "Fetch one claim",
+            description = "Returns the claim whatever its outcome: issued, cancelled or a sold-out refusal.")
     @ApiResponse(responseCode = "200", description = "The claim")
     @ApiResponse(responseCode = "404", description = "Event, ticket type or claim not found, or ids do not match",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
@@ -62,5 +80,18 @@ public class ClaimController {
     public ClaimResponse get(@PathVariable Long eventId, @PathVariable Long ticketTypeId,
                              @PathVariable Long claimId) {
         return service.get(eventId, ticketTypeId, claimId);
+    }
+
+    @Operation(summary = "Cancel an issued claim and give the ticket back",
+            description = "The claim stays in the history as CANCELLED. Cancelling twice is safe.")
+    @ApiResponse(responseCode = "200", description = "The cancelled claim")
+    @ApiResponse(responseCode = "404", description = "Event, ticket type or claim not found, or ids do not match",
+            content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @ApiResponse(responseCode = "409", description = "The claim is a sold-out refusal, so there is no ticket to cancel",
+            content = @Content(schema = @Schema(implementation = ApiError.class)))
+    @PostMapping("/{claimId}/cancel")
+    public ClaimResponse cancel(@PathVariable Long eventId, @PathVariable Long ticketTypeId,
+                                @PathVariable Long claimId) {
+        return service.cancel(eventId, ticketTypeId, claimId);
     }
 }
