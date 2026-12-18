@@ -416,10 +416,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ClaimResponse"
-                  }
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
@@ -465,7 +462,7 @@
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Unique per purchase attempt, 1 to 255 characters. Reuse it only to retry.",
+            "description": "Unique per purchase attempt. Reuse it only to retry.",
             "required": true,
             "schema": {
               "type": "string"

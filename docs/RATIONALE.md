@@ -8,7 +8,7 @@ The business problem is a buyer on a weak connection. They press "claim", the ti
 
 So I made the client send an `Idempotency-Key`. One key means one purchase attempt. If the server sees a key it already knows, it returns the stored result and does not issue anything new.
 
-I also store a SHA-256 fingerprint of the ticket type id, buyer name and buyer email with each claim. The fingerprint has one job: to notice when the **same key** arrives with a **different request**. That is a client bug, or a key being reused by mistake, and I answer it with 409 instead of silently returning someone else's ticket.
+I also store a keyed (HMAC-SHA-256) fingerprint of the ticket type id, buyer name and buyer email with each claim. The fingerprint has one job: to notice when the **same key** arrives with a **different request**. That is a client bug, or a key being reused by mistake, and I answer it with 409 instead of silently returning someone else's ticket.
 
 I do not use the fingerprint to decide whether something is a retry. Two different buyers can send identical bodies, and each must get a ticket. Only the key says "this is a retry".
 
@@ -66,7 +66,8 @@ The history was already being stored, but nobody could read it. The list endpoin
 - **Data is in memory.** A restart loses every claim, including the history and the retry protection. That is fine for this lab, but not for a real business.
 - **One instance only.** The lock and the key check work inside one running application. With two instances behind a load balancer, each would have its own memory and its own locks, and the same ticket could be sold twice.
 - **A hot ticket type is serialised.** In a flash sale for one ticket type, every claim for it queues on the same lock. It is correct, but only as fast as one claim at a time.
-- **Counting is a scan.** Counting issued claims walks the stored claims. That is fine for small data and slow for large data. The lock objects are also never removed, which is harmless for a few ticket types.
+- **Claims outlive their ticket type.** Deleting a ticket type does not delete its claims, so the history is kept, but the claim endpoints answer 404 for it because the ticket type no longer exists.
+- **The lock objects are never removed.** There is one small object per ticket type that ever had a claim, which is harmless for a few ticket types.
 - **The history list has no paging and no authentication.** It returns every buyer of a ticket type, so it must not be exposed publicly.
 
 The next step would be a real database. A unique constraint on the idempotency key would replace `putIfAbsent`. An atomic conditional update on the remaining capacity, or a queue for very hot ticket types, would replace the lock. That also works across several instances.

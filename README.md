@@ -99,8 +99,8 @@ logs claim and ticket type ids only, never buyer details.
 - `GET .../claims/{claimId}` returns any claim (issued, cancelled or a sold-out refusal),
   because the history needs it. It was written to return only issued claims.
 - `ClaimResponse` gained `outcome` and `cancelledAt`. No field was removed or renamed.
-- An unknown `outcome` filter on the list returns Spring's standard 400, not the `ApiError`
-  shape. A global handler would also have changed how the existing endpoints answer a bad id.
+- A path or query value of the wrong type (for example `/events/abc` or `outcome=REFUNDED`) used to get Spring's
+  default 400 body. It now gets the same `ApiError` body as every other error, with the status still 400.
 
 The event and ticket type endpoints, their tests and their OpenAPI description are unchanged.
 
@@ -110,8 +110,8 @@ The event and ticket type endpoints, their tests and their OpenAPI description a
 mvn test
 ```
 
-This runs 62 tests: the 12 existing ones, 47 claim tests (including two concurrency tests
-that send 20 requests at the same moment) and 3 fingerprint tests. Details are in
+This runs 73 tests: the 12 existing ones, 47 claim API tests, 2 concurrency tests that send
+20 requests at the same moment, 6 repository tests and 6 fingerprint tests. Details are in
 [docs/test-note.md](docs/test-note.md).
 
 ## Project layout
@@ -136,10 +136,17 @@ src/test/java/com/frontline/tickets/
 docs/          DESIGN.md, RATIONALE.md, test-note.md, openapi.json
 ```
 
+## Configuration
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `server.port` | `8080`, or the `SERVER_PORT` environment variable | Port the API listens on |
+| `claims.idempotency-key.max-length` | `255` | Longest accepted `Idempotency-Key` |
+
 ## Order of work
 
-Commits, oldest first: `67b5542` starter kit, `c6f7d41` design written before any code,
-`55ea16f` first claim code, `3dbe53c` claim controller, `c3b96a9` claim tests. The
+Commits, oldest first: `67b5542` starter kit, `c6f7d41` design note written before any code,
+`55ea16f` claim model and repository, `3dbe53c` claim controller, `c3b96a9` claim tests. The
 improvement follows the same order: `e10fb7e` design, `cdc4c6a` code, `d0639d1` tests.
 
 ## Documentation

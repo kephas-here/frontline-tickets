@@ -104,7 +104,7 @@ Errors keep the existing `ApiError` shape. I chose 200 for a replay because noth
 
 ## What happens when the same request is sent twice
 
-The `Idempotency-Key` identifies one purchase attempt. I store it on the claim, together with a SHA-256 fingerprint of the ticket type id, the buyer name and the buyer email, after normalising (see the last section). Each text is written with its length in front of it, for example `3:9:Ama Mensah;15:ama@example.com;`, so a name or email that contains a separator character can never look like a different request.
+The `Idempotency-Key` identifies one purchase attempt. I store it on the claim, together with a keyed (HMAC-SHA-256) fingerprint of the ticket type id, the buyer name and the buyer email, after normalising (see the last section). Each text is written with its length in front of it, for example `3:9:Ama Mensah;15:ama@example.com;`, so a name or email that contains a separator character can never look like a different request.
 
 I decided the key is what says "this is a retry". The fingerprint is only a safety check that the retry has the same content. I could not use the fingerprint alone, because two different buyers can send identical bodies and both deserve a ticket.
 
@@ -171,7 +171,7 @@ If a buyer's key belongs to a claim that was later cancelled, sending that key a
 
 - The list shows every outcome unless filtered, so it includes the `SOLD_OUT` refusals.
 - `buyerEmail` is lower-cased before matching, the same way claims are stored.
-- An unknown `outcome` value gives `400`. This comes from Spring's standard handling, so the body is not an `ApiError`. I did not add a global handler for it, because that would also change how the existing endpoints answer a bad path id.
+- An unknown `outcome` value, or an id that is not a number, gives `400` with an `ApiError` body that names the field and does not repeat the value that was sent.
 - I did not add paging. For this lab the list is small, and I will say so in the test note.
 
 ## Small decisions I made
