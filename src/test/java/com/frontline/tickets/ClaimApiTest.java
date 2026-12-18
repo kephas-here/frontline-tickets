@@ -1,7 +1,6 @@
 package com.frontline.tickets;
 
-import com.frontline.tickets.model.ClaimOutcome;
-import com.frontline.tickets.repository.ClaimRepository;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -11,9 +10,6 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-import java.time.Instant;
-
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.endsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -32,13 +28,12 @@ class ClaimApiTest {
     private static final long EVENT_ID = 2L;
     private static final long TICKET_TYPE_ID = 3L;
     private static final int TICKET_TYPE_CAPACITY = 5;
+    // The refusal is the claim after the five issued ones, because ids are handed out in order.
+    private static final long FIRST_REFUSAL_ID = TICKET_TYPE_CAPACITY + 1L;
     private static final String BODY = bodyFor("Ama Mensah", "ama@example.com");
 
     @Autowired
     private MockMvc mockMvc;
-
-    @Autowired
-    private ClaimRepository claimRepository;
 
     @Test
     void shouldReturn201WithLocationAndBodyWhenClaimingATicket() throws Exception {
@@ -68,7 +63,9 @@ class ClaimApiTest {
         claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
         claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
 
-        assertThat(issuedClaimCount()).isEqualTo(1);
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-2", BODY)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(2));
     }
 
     @Test
@@ -124,21 +121,14 @@ class ClaimApiTest {
     }
 
     @Test
-    void shouldRecordTheSoldOutRefusalInTheClaimHistory() throws Exception {
-        claimEveryTicketOfTheTicketType();
-        claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY);
-
-        assertThat(claimRepository.findByIdempotencyKey("late-key"))
-                .hasValueSatisfying(refusal ->
-                        assertThat(refusal.getOutcome()).isEqualTo(ClaimOutcome.SOLD_OUT));
-    }
-
-    @Test
     void shouldNotCountASoldOutRefusalAgainstCapacity() throws Exception {
         claimEveryTicketOfTheTicketType();
         claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY);
 
-        assertThat(issuedClaimCount()).isEqualTo(TICKET_TYPE_CAPACITY);
+        cancelAs("buyer1@example.com", EVENT_ID, TICKET_TYPE_ID, 1L);
+
+        claim(EVENT_ID, TICKET_TYPE_ID, "new-1", BODY).andExpect(status().isCreated());
+        claim(EVENT_ID, TICKET_TYPE_ID, "new-2", BODY).andExpect(status().isConflict());
     }
 
     @Test
@@ -272,7 +262,7 @@ class ClaimApiTest {
         claimEveryTicketOfTheTicketType();
         claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY);
 
-        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID) + "/" + claimIdOfKey("late-key")))
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID) + "/" + FIRST_REFUSAL_ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.outcome").value("SOLD_OUT"));
     }
@@ -296,7 +286,7 @@ class ClaimApiTest {
         cancelAs("buyer1@example.com", EVENT_ID, TICKET_TYPE_ID, 1L).andExpect(status().isOk());
 
         claim(EVENT_ID, TICKET_TYPE_ID, "second-try", BODY).andExpect(status().isCreated());
-        assertThat(issuedClaimCount()).isEqualTo(TICKET_TYPE_CAPACITY);
+        claim(EVENT_ID, TICKET_TYPE_ID, "third-try", BODY).andExpect(status().isConflict());
     }
 
     @Test
@@ -312,15 +302,14 @@ class ClaimApiTest {
     @Test
     void shouldReturn200AndChangeNothingWhenAClaimIsCancelledTwice() throws Exception {
         claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
-        cancel(EVENT_ID, TICKET_TYPE_ID, 1L);
-        Instant firstCancellationTime = claimRepository.findById(1L).orElseThrow().getCancelledAt();
+        String firstCancellationTime = JsonPath.read(
+                cancel(EVENT_ID, TICKET_TYPE_ID, 1L).andReturn().getResponse()
+                        .getContentAsString(), "$.cancelledAt");
 
         cancel(EVENT_ID, TICKET_TYPE_ID, 1L)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.outcome").value("CANCELLED"));
-
-        assertThat(claimRepository.findById(1L).orElseThrow().getCancelledAt())
-                .isEqualTo(firstCancellationTime);
+                .andExpect(jsonPath("$.outcome").value("CANCELLED"))
+                .andExpect(jsonPath("$.cancelledAt").value(firstCancellationTime));
     }
 
     @Test
@@ -328,7 +317,7 @@ class ClaimApiTest {
         claimEveryTicketOfTheTicketType();
         claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY);
 
-        cancel(EVENT_ID, TICKET_TYPE_ID, claimIdOfKey("late-key"))
+        cancel(EVENT_ID, TICKET_TYPE_ID, FIRST_REFUSAL_ID)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message")
                         .value("Claim 6 was a sold-out refusal, so no ticket to cancel"));
@@ -343,7 +332,10 @@ class ClaimApiTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message")
                         .value("Claim 1 was cancelled, use a new Idempotency-Key to claim again"));
-        assertThat(issuedClaimCount()).isZero();
+
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-2", BODY)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(2));
     }
 
     @Test
@@ -368,7 +360,8 @@ class ClaimApiTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Claim 1 not found"));
 
-        assertThat(issuedClaimCount()).isEqualTo(1);
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID) + "/1"))
+                .andExpect(jsonPath("$.outcome").value("ISSUED"));
     }
 
     @Test
@@ -427,10 +420,6 @@ class ClaimApiTest {
                 .content("{\"buyerEmail\":\"" + buyerEmail + "\"}"));
     }
 
-    private long claimIdOfKey(String idempotencyKey) {
-        return claimRepository.findByIdempotencyKey(idempotencyKey).orElseThrow().getId();
-    }
-
     private ResultActions claim(long eventId, long ticketTypeId, String idempotencyKey, String body)
             throws Exception {
         return mockMvc.perform(post(claimsUrl(eventId, ticketTypeId))
@@ -449,10 +438,6 @@ class ClaimApiTest {
                     bodyFor("Buyer " + buyerNumber, "buyer" + buyerNumber + "@example.com"))
                     .andExpect(status().isCreated());
         }
-    }
-
-    private long issuedClaimCount() {
-        return claimRepository.countIssued(TICKET_TYPE_ID);
     }
 
     private static String claimsUrl(long eventId, long ticketTypeId) {
