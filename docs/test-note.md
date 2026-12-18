@@ -4,7 +4,7 @@
 
 All tests use the same style as the existing ones: `@SpringBootTest`, `MockMvc`, and a fresh application context for each test (`@DirtiesContext`), so the seed data is always the same.
 
-**`ClaimApiTest` (43 tests)**
+**`ClaimApiTest` (42 tests)**
 
 | Area | What is checked |
 |---|---|
@@ -21,9 +21,9 @@ All tests use the same style as the existing ones: `@SpringBootTest`, `MockMvc`,
 
 Plain unit tests. The same request gives the same fingerprint, a different ticket type gives a different one, and moving a character across the name and email boundary (name `A;B` with email `c` against name `A` with email `B;c`) or between the ticket type id and the name gives a different one. The value is 64 hex characters without the buyer's text in it, and two instances use different secret keys.
 
-**`ClaimRepositoryTest` (5 tests)**
+**`ClaimRepositoryTest` (6 tests)**
 
-Plain unit tests of ids, the key being taken, finding by id and key, counting only issued claims, and the count dropping when a claim is cancelled.
+Plain unit tests of ids, the key being taken, finding by id and key, counting only issued claims, the count dropping when a claim is cancelled, and a claim that was never stored being refused.
 
 **`ClaimConcurrencyTest` (2 tests)**
 

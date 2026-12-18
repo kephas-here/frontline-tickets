@@ -104,8 +104,8 @@ The event and ticket type endpoints, their tests and their OpenAPI description a
 mvn test
 ```
 
-This runs 68 tests: the 12 existing ones, 43 claim API tests, 2 concurrency tests that send
-20 requests at the same moment, 5 repository tests and 6 fingerprint tests. Details are in
+This runs 68 tests: the 12 existing ones, 42 claim API tests, 2 concurrency tests that send
+20 requests at the same moment, 6 repository tests and 6 fingerprint tests. Details are in
 [docs/test-note.md](docs/test-note.md).
 
 ## Project layout
