@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ClaimRepositoryTest {
 
@@ -63,6 +64,15 @@ class ClaimRepositoryTest {
         assertThat(repository.countIssued(1L)).isZero();
         assertThat(repository.findByIdempotencyKey("key-1").orElseThrow().getOutcome())
                 .isEqualTo(ClaimOutcome.CANCELLED);
+    }
+
+    @Test
+    void shouldRefuseToReplaceAClaimThatWasNeverStored() {
+        Claim unknown = draft("key-1", 1L, ClaimOutcome.ISSUED).withId(99L);
+
+        assertThatThrownBy(() -> repository.replace(unknown))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Claim 99 is not stored");
     }
 
     private static Claim draft(String idempotencyKey, long ticketTypeId, ClaimOutcome outcome) {

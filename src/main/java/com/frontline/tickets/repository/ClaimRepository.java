@@ -53,11 +53,14 @@ public class ClaimRepository {
         return new SaveResult(claim, true);
     }
 
+    /** Swaps in a new version of a claim that is already stored. */
     public synchronized Claim replace(Claim claim) {
-        Claim previous = claimsById.put(claim.getId(), claim);
-        if (previous != null) {
-            countIssuedChange(previous, -1);
+        Claim previous = claimsById.get(claim.getId());
+        if (previous == null) {
+            throw new IllegalArgumentException("Claim " + claim.getId() + " is not stored");
         }
+        claimsById.put(claim.getId(), claim);
+        countIssuedChange(previous, -1);
         countIssuedChange(claim, 1);
         return claim;
     }
