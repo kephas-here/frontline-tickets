@@ -18,8 +18,10 @@ public class EventRepository {
     private final AtomicLong sequence = new AtomicLong();
 
     public EventRepository() {
-        save(new Event(null, "Highlife Night", "Accra Arena", LocalDateTime.of(2026, 12, 19, 20, 0)));
-        save(new Event(null, "Tech in Kumasi", "Kumasi City Hall", LocalDateTime.of(2027, 1, 23, 9, 0)));
+        save(new Event(null, "Highlife Night", "Accra Arena",
+                LocalDateTime.of(2026, 12, 19, 20, 0)));
+        save(new Event(null, "Tech in Kumasi", "Kumasi City Hall",
+                LocalDateTime.of(2027, 1, 23, 9, 0)));
     }
 
     public List<Event> findAll() {

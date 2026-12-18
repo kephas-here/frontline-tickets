@@ -23,19 +23,23 @@ public class TicketTypeService {
 
     public List<TicketTypeResponse> listForEvent(Long eventId) {
         requireEvent(eventId);
-        return ticketTypes.findByEventId(eventId).stream().map(TicketTypeService::toResponse).toList();
+        return ticketTypes.findByEventId(eventId).stream()
+                .map(TicketTypeService::toResponse)
+                .toList();
     }
 
     public TicketTypeResponse get(Long eventId, Long id) { return toResponse(find(eventId, id)); }
 
     public TicketTypeResponse create(Long eventId, TicketTypeRequest r) {
         requireEvent(eventId);
-        return toResponse(ticketTypes.save(new TicketType(null, eventId, r.name(), r.price(), r.capacity())));
+        return toResponse(ticketTypes.save(
+                new TicketType(null, eventId, r.name(), r.price(), r.capacity())));
     }
 
     public TicketTypeResponse update(Long eventId, Long id, TicketTypeRequest r) {
         find(eventId, id);
-        return toResponse(ticketTypes.save(new TicketType(id, eventId, r.name(), r.price(), r.capacity())));
+        return toResponse(ticketTypes.save(
+                new TicketType(id, eventId, r.name(), r.price(), r.capacity())));
     }
 
     public void delete(Long eventId, Long id) {
@@ -47,7 +51,8 @@ public class TicketTypeService {
         requireEvent(eventId);
         return ticketTypes.findById(id)
                 .filter(t -> t.getEventId().equals(eventId))
-                .orElseThrow(() -> new NotFoundException("Ticket type " + id + " not found for event " + eventId));
+                .orElseThrow(() -> new NotFoundException(
+                        "Ticket type " + id + " not found for event " + eventId));
     }
 
     private void requireEvent(Long eventId) {
@@ -57,6 +62,7 @@ public class TicketTypeService {
     }
 
     static TicketTypeResponse toResponse(TicketType t) {
-        return new TicketTypeResponse(t.getId(), t.getEventId(), t.getName(), t.getPrice(), t.getCapacity());
+        return new TicketTypeResponse(t.getId(), t.getEventId(), t.getName(), t.getPrice(),
+                t.getCapacity());
     }
 }

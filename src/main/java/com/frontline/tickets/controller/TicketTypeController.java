@@ -27,14 +27,18 @@ public class TicketTypeController {
     public TicketTypeController(TicketTypeService service) { this.service = service; }
 
     @GetMapping
-    public List<TicketTypeResponse> list(@PathVariable Long eventId) { return service.listForEvent(eventId); }
+    public List<TicketTypeResponse> list(@PathVariable Long eventId) {
+        return service.listForEvent(eventId);
+    }
 
     @GetMapping("/{id}")
-    public TicketTypeResponse get(@PathVariable Long eventId, @PathVariable Long id) { return service.get(eventId, id); }
+    public TicketTypeResponse get(@PathVariable Long eventId, @PathVariable Long id) {
+        return service.get(eventId, id);
+    }
 
     @PostMapping
-    public ResponseEntity<TicketTypeResponse> create(@PathVariable Long eventId,
-                                                     @Valid @RequestBody TicketTypeRequest request) {
+    public ResponseEntity<TicketTypeResponse> create(
+            @PathVariable Long eventId, @Valid @RequestBody TicketTypeRequest request) {
         TicketTypeResponse created = service.create(eventId, request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(created.id()).toUri();

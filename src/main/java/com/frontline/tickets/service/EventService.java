@@ -16,7 +16,9 @@ public class EventService {
 
     public EventService(EventRepository events) { this.events = events; }
 
-    public List<EventResponse> list() { return events.findAll().stream().map(EventService::toResponse).toList(); }
+    public List<EventResponse> list() {
+        return events.findAll().stream().map(EventService::toResponse).toList();
+    }
 
     public EventResponse get(Long id) { return toResponse(find(id)); }
 
@@ -35,7 +37,8 @@ public class EventService {
     }
 
     private Event find(Long id) {
-        return events.findById(id).orElseThrow(() -> new NotFoundException("Event " + id + " not found"));
+        return events.findById(id)
+                .orElseThrow(() -> new NotFoundException("Event " + id + " not found"));
     }
 
     static EventResponse toResponse(Event e) {
