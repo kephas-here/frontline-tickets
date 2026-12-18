@@ -123,6 +123,6 @@ After the retry there is still exactly one claim, one ticket issued and four lef
 
 ## Small decisions I made
 
-- **Input is normalised.** Before I build the fingerprint (and before I store the claim) I trim the buyer name and the email, and I lower-case the email. So `Ama@x.com` and ` ama@x.com ` count as the same request, and a retry with slightly different typing is still recognised as a retry. I do not lower-case the name, because it is the buyer's own text.
+- **Input is normalised.** Before I build the fingerprint (and before I store the claim) I trim the buyer name and lower-case the email. So `Ama@x.com` and `ama@x.com` count as the same request, and a retry with slightly different typing is still recognised as a retry. I do not trim the email because the email validation already rejects an email with spaces around it. I do not lower-case the name, because it is the buyer's own text.
 - **Replays are answered first.** A replay is answered from the stored claim in step 1, before the event is looked up. So a replay still returns 200 even if the event was deleted afterwards. That is correct, because the purchase did happen.
 - **Lowered capacity.** If an organiser lowers a ticket type's capacity below what is already issued, I do not revoke those tickets. New claims get 409, because I refuse when issued is greater than or equal to capacity.

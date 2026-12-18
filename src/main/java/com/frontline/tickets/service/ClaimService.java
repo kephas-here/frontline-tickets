@@ -54,7 +54,7 @@ public class ClaimService {
     public ClaimResult claimTicket(Long eventId, Long ticketTypeId, String idempotencyKey, ClaimRequest request) {
         requireValidIdempotencyKey(idempotencyKey);
         String buyerName = request.buyerName().trim();
-        String buyerEmail = request.buyerEmail().trim().toLowerCase(Locale.ROOT);
+        String buyerEmail = request.buyerEmail().toLowerCase(Locale.ROOT);
         String fingerprint = fingerprint(ticketTypeId, buyerName, buyerEmail);
 
         Optional<Claim> earlierAttempt = claims.findByIdempotencyKey(idempotencyKey);
@@ -65,10 +65,8 @@ public class ClaimService {
         TicketType ticketType = findTicketType(eventId, ticketTypeId);
         synchronized (lockFor(ticketTypeId)) {
             Optional<Claim> justFinishedAttempt = claims.findByIdempotencyKey(idempotencyKey);
-            if (justFinishedAttempt.isPresent()) {
-                return replay(justFinishedAttempt.get(), fingerprint);
-            }
-            return recordNewAttempt(ticketType, idempotencyKey, fingerprint, buyerName, buyerEmail);
+            return justFinishedAttempt
+                    .map(claim -> replay(claim, fingerprint)).orElseGet(() -> recordNewAttempt(ticketType, idempotencyKey, fingerprint, buyerName, buyerEmail));
         }
     }
 
