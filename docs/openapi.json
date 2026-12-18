@@ -453,7 +453,7 @@
           "Claims"
         ],
         "summary": "Cancel an issued claim and give the ticket back",
-        "description": "The claim stays in the history as CANCELLED. Cancelling twice is safe.",
+        "description": "Send the buyer email the claim was made with. The claim stays on record as CANCELLED. Cancelling twice is safe.",
         "operationId": "cancel",
         "parameters": [
           {
@@ -484,6 +484,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "The cancelled claim",
@@ -495,8 +505,18 @@
               }
             }
           },
+          "400": {
+            "description": "Missing or invalid buyer email",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "404": {
-            "description": "Event, ticket type or claim not found, or ids do not match",
+            "description": "Event, ticket type or claim not found, ids do not match, or the email is not the buyer of the claim",
             "content": {
               "*/*": {
                 "schema": {
@@ -751,6 +771,20 @@
             "format": "date-time"
           }
         }
+      },
+      "CancelRequest": {
+        "type": "object",
+        "properties": {
+          "buyerEmail": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "buyerEmail"
+        ]
       }
     }
   }

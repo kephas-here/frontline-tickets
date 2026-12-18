@@ -96,6 +96,8 @@ A sold-out refusal and the other errors use the existing `ApiError` shape instea
 | Invalid body (blank name, bad email) | 400, with per-field detail in `fields` |
 | Missing, blank or too long `Idempotency-Key` | 400 |
 | GET or cancel of an unknown claim, event or ticket type, or ids that do not match | 404 |
+| Cancel with an email that is not the buyer of the claim | 404, the same as a missing claim |
+| Cancel with a missing body or an invalid email | 400 |
 
 Errors keep the existing `ApiError` shape. I chose 200 for a replay because nothing new was created, and 409 for conflicts because the request clashes with what the server already holds.
 
@@ -137,7 +139,7 @@ When a buyer cannot attend, there is no way to give the ticket back, so it stays
 
 | Verb and URI | What it does | Success |
 |---|---|---|
-| `POST /api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}/cancel` | Cancel an issued claim and give the ticket back. No body | `200` with the claim |
+| `POST /api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}/cancel` | Cancel an issued claim and give the ticket back. Body: `{buyerEmail}`, the email the claim was made with | `200` with the claim |
 
 I used `POST .../cancel` and not `DELETE`, because nothing is deleted. The claim stays in the history with a new outcome.
 
@@ -156,6 +158,9 @@ I used `POST .../cancel` and not `DELETE`, because nothing is deleted. The claim
 | Claim is already `CANCELLED` | `200` with the claim, nothing changes. Cancelling twice is safe, like a retry |
 | Claim is a `SOLD_OUT` refusal | `409`, because it was never a ticket |
 | Unknown event, ticket type or claim, or ids that do not match | `404` |
+| The email is not the buyer of the claim (compared ignoring case) | `404`, the same answer as a missing claim, so nobody can find out which ids exist |
+
+Claim ids are 1, 2, 3, so anyone could guess one. I decided that cancelling needs the buyer email the claim was made with. It is not a password, but it stops a stranger from cancelling a ticket by counting ids.
 
 Cancelling takes the same per-ticket-type lock as claiming. Without it, a claim counting the tickets could race with a cancel and see the wrong number.
 

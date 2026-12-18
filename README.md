@@ -42,7 +42,7 @@ OpenAPI spec is at `http://localhost:8080/v3/api-docs`. A saved copy is in
 | DELETE | `/api/events/{eventId}/ticket-types/{id}` | Remove a ticket type |
 | POST | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | Claim one ticket (needs an `Idempotency-Key` header) |
 | GET | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}` | Fetch one claim, whatever its outcome |
-| POST | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}/cancel` | Cancel an issued claim and give the ticket back |
+| POST | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}/cancel` | Cancel an issued claim and give the ticket back (body: the buyer's email) |
 
 The website depends on the event and ticket type endpoints, and the existing tests
 describe how they behave today. They are unchanged.
@@ -73,16 +73,19 @@ Send a new `Idempotency-Key` for each new purchase and reuse it only to retry.
 
 ```bash
 # Cancel claim 1: the claim is kept as CANCELLED and the ticket becomes available again
-curl -X POST "http://localhost:8080/api/events/2/ticket-types/3/claims/1/cancel"
+curl -X POST "http://localhost:8080/api/events/2/ticket-types/3/claims/1/cancel" \
+  -H "Content-Type: application/json" \
+  -d '{"buyerEmail":"ama@example.com"}'
 ```
 
-Cancelling twice is safe (200). Cancelling a sold-out refusal gives 409. A claim's outcome is
+Cancelling twice is safe (200). Only the buyer of a claim can cancel it: any other email gets the same 404
+as a missing claim. Cancelling a sold-out refusal gives 409. A claim's outcome is
 `ISSUED`, `SOLD_OUT` or `CANCELLED`, and only `ISSUED` claims use up capacity.
 
 ## Security and data exposure
 
-The API has no authentication, as before, so anyone who knows a claim id can fetch or cancel it.
-Run it inside a trusted network or put authentication in front of it. Buyer names are limited to 100 characters and emails to 254. The claim service
+The API has no authentication, as before, so anyone who knows a claim id can fetch it
+(cancelling needs the buyer's email, which is not a password). Run it inside a trusted network or put authentication in front of it. Buyer names are limited to 100 characters and emails to 254. The claim service
 logs claim and ticket type ids only, never buyer details.
 
 ## Behaviour I changed on purpose
@@ -90,8 +93,8 @@ logs claim and ticket type ids only, never buyer details.
 - `GET .../claims/{claimId}` returns any claim (issued, cancelled or a sold-out refusal),
   because a buyer must be able to see a cancelled claim. It was written to return only issued claims.
 - `ClaimResponse` gained `outcome` and `cancelledAt`. No field was removed or renamed.
-- A path or query value of the wrong type (for example `/events/abc`) used to get Spring's
-  default 400 body. It now gets the same `ApiError` body as every other error, with the status still 400.
+- A path value of the wrong type (for example `/events/abc`) or an unreadable request body used to get
+  Spring's default 400 body. They now get the same `ApiError` body as every other error, status still 400.
 
 The event and ticket type endpoints, their tests and their OpenAPI description are unchanged.
 
@@ -101,7 +104,7 @@ The event and ticket type endpoints, their tests and their OpenAPI description a
 mvn test
 ```
 
-This runs 64 tests: the 12 existing ones, 39 claim API tests, 2 concurrency tests that send
+This runs 68 tests: the 12 existing ones, 43 claim API tests, 2 concurrency tests that send
 20 requests at the same moment, 5 repository tests and 6 fingerprint tests. Details are in
 [docs/test-note.md](docs/test-note.md).
 

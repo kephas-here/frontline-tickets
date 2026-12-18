@@ -57,9 +57,13 @@ It also costs no new capacity code. Capacity already counts only `ISSUED` claims
 
 The key of a cancelled claim stays reserved. Sending it again gives 409, because the outcome stored under a key is fixed, just like a sold-out refusal. Someone who wants a ticket again sends a new key.
 
+## Why cancelling needs the buyer email
+
+Claim ids are sequential, so without a check anyone could cancel other people's tickets by counting up. The API has no accounts, so the one thing a buyer holds that a stranger does not is the email on the claim. A different email gets the same 404 as a missing claim, so the answer does not reveal which ids exist.
+
 ## Honest limits
 
-- **No authentication.** Anyone who knows a claim id can fetch or cancel that claim, and ids are sequential. A real system would check who is asking.
+- **No real authentication.** Cancelling needs the buyer email the claim was made with, but an email is not a secret. Fetching a claim by id needs nothing, and ids are sequential. A real system would check who is asking.
 - **Data is in memory.** A restart loses every claim, including the history and the retry protection. That is fine for this lab, but not for a real business.
 - **One instance only.** The lock and the key check work inside one running application. With two instances behind a load balancer, each would have its own memory and its own locks, and the same ticket could be sold twice.
 - **A hot ticket type is serialised.** In a flash sale for one ticket type, every claim for it queues on the same lock. It is correct, but only as fast as one claim at a time.

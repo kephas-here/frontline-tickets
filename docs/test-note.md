@@ -4,7 +4,7 @@
 
 All tests use the same style as the existing ones: `@SpringBootTest`, `MockMvc`, and a fresh application context for each test (`@DirtiesContext`), so the seed data is always the same.
 
-**`ClaimApiTest` (39 tests)**
+**`ClaimApiTest` (43 tests)**
 
 | Area | What is checked |
 |---|---|
@@ -15,7 +15,7 @@ All tests use the same style as the existing ones: `@SpringBootTest`, `MockMvc`,
 | Not found | 404, with the exact error message (or a claim of a deleted ticket type), for an unknown event, an unknown ticket type, a ticket type under another event, and a ticket type whose event was deleted |
 | Validation | 400 with field detail for a blank name, a name over 100 characters, a bad email and an email over 254 characters. 400 for a missing, blank or over-long `Idempotency-Key`. A key of exactly 255 characters is accepted |
 | GET one claim | 200 for an issued claim (with its outcome) and for a sold-out refusal. 404 for a missing claim and for the wrong ticket type |
-| Cancel | 200 and the claim becomes `CANCELLED` with a `cancelledAt` time. The ticket is given back, so a claim that was refused for sold out can succeed afterwards. Cancelling twice is 200 and changes nothing. Cancelling a sold-out refusal is 409. Replaying the key of a cancelled claim is 409 and issues nothing. 404 for a missing claim or the wrong ticket type |
+| Cancel | 200 and the claim becomes `CANCELLED` with a `cancelledAt` time. The ticket is given back, so a claim that was refused for sold out can succeed afterwards. Cancelling twice is 200 and changes nothing. Cancelling a sold-out refusal is 409. Replaying the key of a cancelled claim is 409 and issues nothing. 404 for a missing claim or the wrong ticket type. Another buyer's email gets 404 and the ticket stays issued. The email matches ignoring case. 400 for an invalid email or a missing body |
 
 **`ClaimFingerprintTest` (6 tests)**
 
