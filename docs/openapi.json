@@ -347,6 +347,95 @@
       }
     },
     "/api/events/{eventId}/ticket-types/{ticketTypeId}/claims": {
+      "get": {
+        "tags": [
+          "Claims"
+        ],
+        "summary": "List the claims of a ticket type",
+        "description": "The claim history, oldest first. It includes sold-out refusals and cancelled claims.",
+        "operationId": "list_2",
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ticketTypeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "description": "Only claims with this outcome",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ISSUED",
+                "SOLD_OUT",
+                "CANCELLED"
+              ]
+            }
+          },
+          {
+            "name": "buyerEmail",
+            "in": "query",
+            "description": "Only claims of this buyer email, ignoring case",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The claims, possibly none",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClaimResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown outcome filter",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClaimResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Event or ticket type not found",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "Claims"
@@ -435,7 +524,78 @@
             }
           },
           "409": {
-            "description": "Ticket type is sold out, or the key was already used with a different request",
+            "description": "Ticket type is sold out, the key was already used with a different request, or the key belongs to a cancelled claim",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}/cancel": {
+      "post": {
+        "tags": [
+          "Claims"
+        ],
+        "summary": "Cancel an issued claim and give the ticket back",
+        "description": "The claim stays in the history as CANCELLED. Cancelling twice is safe.",
+        "operationId": "cancel",
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ticketTypeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "claimId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cancelled claim",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Event, ticket type or claim not found, or ids do not match",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The claim is a sold-out refusal, so there is no ticket to cancel",
             "content": {
               "*/*": {
                 "schema": {
@@ -452,7 +612,8 @@
         "tags": [
           "Claims"
         ],
-        "summary": "Fetch one issued claim",
+        "summary": "Fetch one claim",
+        "description": "Returns the claim whatever its outcome: issued, cancelled or a sold-out refusal.",
         "operationId": "get_2",
         "parameters": [
           {
@@ -660,7 +821,19 @@
           "buyerEmail": {
             "type": "string"
           },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "ISSUED",
+              "SOLD_OUT",
+              "CANCELLED"
+            ]
+          },
           "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cancelledAt": {
             "type": "string",
             "format": "date-time"
           }
