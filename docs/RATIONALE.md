@@ -48,3 +48,15 @@ A sold-out refusal is saved as a `SOLD_OUT` claim under its key. The business ne
 ## How tiers fit without a rewrite
 
 Capacity, price, the lock and the count all belong to the **ticket type** from day one. A claim points at a ticket type, never at the event. Standard and VIP are just two ticket types on the same event, each with its own capacity and price. Adding a tier is adding a ticket type. The claim code does not change.
+
+## Why cancelling is a status change and not a delete
+
+When a buyer cancels, I do not remove the claim. I change its outcome to `CANCELLED` and record when. The business needs the full story of a purchase, so a cancelled ticket must stay visible in the history.
+
+It also costs no new capacity code. Capacity already counts only `ISSUED` claims, so a claim that becomes `CANCELLED` stops counting and the ticket is free again. Cancel takes the same per-ticket-type lock as claiming, so a claim that is counting tickets never sees a half-done cancel.
+
+The key of a cancelled claim stays reserved. Sending it again gives 409, because the outcome stored under a key is fixed, just like a sold-out refusal. Someone who wants a ticket again sends a new key.
+
+## Why the history is a list
+
+The history was already being stored, but nobody could read it. The list endpoint shows every outcome in order, with filters for outcome and buyer email, so support can answer "what happened with this buyer" without touching the code.

@@ -39,7 +39,9 @@ OpenAPI spec is at `http://localhost:8080/v3/api-docs`. A saved copy is in
 | PUT | `/api/events/{eventId}/ticket-types/{id}` | Change a ticket type |
 | DELETE | `/api/events/{eventId}/ticket-types/{id}` | Remove a ticket type |
 | POST | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | Claim one ticket (needs an `Idempotency-Key` header) |
-| GET | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}` | Fetch one issued claim |
+| GET | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | List the claim history (optional `outcome` and `buyerEmail` filters) |
+| GET | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}` | Fetch one claim, whatever its outcome |
+| POST | `/api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}/cancel` | Cancel an issued claim and give the ticket back |
 
 The website depends on the event and ticket type endpoints, and the existing tests
 describe how they behave today. They are unchanged.
@@ -60,11 +62,28 @@ curl -i -X POST http://localhost:8080/api/events/2/ticket-types/3/claims \
 | --- | --- |
 | Ticket issued (with a `Location` header) | 201 |
 | Same key and same request sent again: the original claim, no new ticket | 200 |
-| Ticket type sold out, or same key with a different request | 409 |
+| Ticket type sold out, same key with a different request, or the key of a cancelled claim | 409 |
 | Invalid body, or missing or invalid `Idempotency-Key` | 400 |
 | Unknown event or ticket type, or they do not belong together | 404 |
 
 Send a new `Idempotency-Key` for each new purchase and reuse it only to retry.
+
+## Claim history and cancelling
+
+```bash
+# Everything that happened on a ticket type, oldest first (refusals and cancellations included)
+curl "http://localhost:8080/api/events/2/ticket-types/3/claims"
+
+# Only the sold-out refusals, or only one buyer
+curl "http://localhost:8080/api/events/2/ticket-types/3/claims?outcome=SOLD_OUT"
+curl "http://localhost:8080/api/events/2/ticket-types/3/claims?buyerEmail=ama@example.com"
+
+# Cancel claim 1: the claim stays in the history as CANCELLED and the ticket becomes available again
+curl -X POST "http://localhost:8080/api/events/2/ticket-types/3/claims/1/cancel"
+```
+
+Cancelling twice is safe (200). Cancelling a sold-out refusal gives 409. A claim's outcome is
+`ISSUED`, `SOLD_OUT` or `CANCELLED`, and only `ISSUED` claims use up capacity.
 
 ## Testing
 
