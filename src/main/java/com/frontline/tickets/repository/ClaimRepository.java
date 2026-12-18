@@ -4,17 +4,14 @@ import com.frontline.tickets.model.Claim;
 import com.frontline.tickets.model.ClaimOutcome;
 import org.springframework.stereotype.Repository;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * The claims live in one map by id. The key index and the ticket type index only hold ids, so
+ * The claims live in one map by id. The key index only holds ids, so
  * there is never a second copy of a claim that could go stale. Writes are synchronized and
  * add to the claim map first, so a lookup that finds an id always finds its claim.
  */
@@ -25,7 +22,6 @@ public class ClaimRepository {
 
     private final Map<Long, Claim> claimsById = new ConcurrentHashMap<>();
     private final Map<String, Long> claimIdsByIdempotencyKey = new ConcurrentHashMap<>();
-    private final Map<Long, Set<Long>> claimIdsByTicketTypeId = new ConcurrentHashMap<>();
     private final Map<Long, AtomicInteger> issuedCountsByTicketTypeId = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
 
@@ -34,13 +30,6 @@ public class ClaimRepository {
     public Optional<Claim> findByIdempotencyKey(String idempotencyKey) {
         return Optional.ofNullable(claimIdsByIdempotencyKey.get(idempotencyKey))
                 .map(claimsById::get);
-    }
-
-    /** The claims of one ticket type, oldest first. */
-    public List<Claim> findByTicketTypeId(Long ticketTypeId) {
-        return claimIdsByTicketTypeId.getOrDefault(ticketTypeId, Set.of()).stream()
-                .map(claimsById::get)
-                .toList();
     }
 
     public int countIssued(Long ticketTypeId) {
@@ -59,9 +48,6 @@ public class ClaimRepository {
         }
         Claim claim = draft.withId(sequence.incrementAndGet());
         claimsById.put(claim.getId(), claim);
-        claimIdsByTicketTypeId
-                .computeIfAbsent(claim.getTicketTypeId(), id -> new ConcurrentSkipListSet<>())
-                .add(claim.getId());
         countIssuedChange(claim, 1);
         claimIdsByIdempotencyKey.put(claim.getIdempotencyKey(), claim.getId());
         return new SaveResult(claim, true);

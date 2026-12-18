@@ -4,7 +4,6 @@ import com.frontline.tickets.dto.ApiError;
 import com.frontline.tickets.dto.ClaimRequest;
 import com.frontline.tickets.dto.ClaimResponse;
 import com.frontline.tickets.dto.ClaimResult;
-import com.frontline.tickets.model.ClaimOutcome;
 import com.frontline.tickets.service.ClaimService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -20,13 +19,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
-import java.util.List;
-
 @Tag(name = "Claims")
 @RestController
 @RequestMapping("/api/events/{eventId}/ticket-types/{ticketTypeId}/claims")
@@ -67,24 +63,6 @@ public class ClaimController {
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(result.claim().id()).toUri();
         return ResponseEntity.created(location).body(result.claim());
-    }
-
-    @Operation(summary = "List the claims of a ticket type",
-            description = "The claim history, oldest first. It includes sold-out refusals "
-                    + "and cancelled claims.")
-    @ApiResponse(responseCode = "200", description = "The claims, possibly none")
-    @ApiResponse(responseCode = "400", description = "Unknown outcome filter",
-            content = @Content(schema = @Schema(implementation = ApiError.class)))
-    @ApiResponse(responseCode = "404", description = "Event or ticket type not found",
-            content = @Content(schema = @Schema(implementation = ApiError.class)))
-    @GetMapping
-    public List<ClaimResponse> list(
-            @PathVariable Long eventId, @PathVariable Long ticketTypeId,
-            @Parameter(description = "Only claims with this outcome")
-            @RequestParam(required = false) ClaimOutcome outcome,
-            @Parameter(description = "Only claims of this buyer email, ignoring case")
-            @RequestParam(required = false) String buyerEmail) {
-        return service.list(eventId, ticketTypeId, outcome, buyerEmail);
     }
 
     @Operation(summary = "Fetch one claim",

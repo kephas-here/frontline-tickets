@@ -22,7 +22,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -83,17 +82,6 @@ public class ClaimService {
     public ClaimResponse get(Long eventId, Long ticketTypeId, Long claimId) {
         findTicketType(eventId, ticketTypeId);
         return toResponse(findClaim(ticketTypeId, claimId));
-    }
-
-    public List<ClaimResponse> list(Long eventId, Long ticketTypeId, ClaimOutcome outcome,
-                                    String buyerEmail) {
-        findTicketType(eventId, ticketTypeId);
-        return claims.findByTicketTypeId(ticketTypeId).stream()
-                .filter(claim -> outcome == null || claim.getOutcome() == outcome)
-                .filter(claim -> buyerEmail == null
-                        || claim.getBuyerEmail().equals(normaliseEmail(buyerEmail)))
-                .map(ClaimService::toResponse)
-                .toList();
     }
 
     /** Takes the same lock as claiming, so a claim that is counting never sees a half cancel. */

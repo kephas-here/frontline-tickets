@@ -32,7 +32,7 @@ class ClaimRepositoryTest {
 
         assertThat(second.wasStored()).isFalse();
         assertThat(second.claim().getId()).isEqualTo(first.getId());
-        assertThat(repository.findByTicketTypeId(2L)).isEmpty();
+        assertThat(repository.countIssued(2L)).isZero();
     }
 
     @Test
@@ -42,17 +42,6 @@ class ClaimRepositoryTest {
         assertThat(repository.findById(stored.getId())).contains(stored);
         assertThat(repository.findByIdempotencyKey("key-1")).contains(stored);
         assertThat(repository.findByIdempotencyKey("other-key")).isEmpty();
-    }
-
-    @Test
-    void shouldListOnlyTheClaimsOfOneTicketTypeOldestFirst() {
-        repository.saveIfKeyAbsent(draft("key-1", 1L, ClaimOutcome.ISSUED));
-        repository.saveIfKeyAbsent(draft("key-2", 2L, ClaimOutcome.ISSUED));
-        repository.saveIfKeyAbsent(draft("key-3", 1L, ClaimOutcome.SOLD_OUT));
-
-        assertThat(repository.findByTicketTypeId(1L))
-                .extracting(Claim::getIdempotencyKey)
-                .containsExactly("key-1", "key-3");
     }
 
     @Test
