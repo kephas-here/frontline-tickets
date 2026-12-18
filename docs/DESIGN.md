@@ -121,6 +121,50 @@ Ticket type 3 ("Conference pass", capacity 5), no claims yet.
 
 After the retry there is still exactly one claim, one ticket issued and four left.
 
+## Improvement: claim history and cancelling a claim
+
+### Why
+
+Two business needs were still open. When a buyer disputes a purchase, support can see nothing, because the history is stored but there is no way to read it. And when a buyer cannot attend, there is no way to give the ticket back, so it stays lost for the event. I decided to add both, and they belong together: a cancelled claim must stay in the history, and cancelling must free the ticket.
+
+### New endpoints
+
+| Verb and URI | What it does | Success |
+|---|---|---|
+| `GET /api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | List the claims of a ticket type, oldest first. Optional filters: `outcome` (`ISSUED`, `SOLD_OUT`, `CANCELLED`) and `buyerEmail` | `200` |
+| `POST /api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}/cancel` | Cancel an issued claim and give the ticket back. No body | `200` with the claim |
+
+I used `POST .../cancel` and not `DELETE`, because nothing is deleted. The claim stays in the history with a new outcome.
+
+### What changes in the model
+
+- `ClaimOutcome` gets a third value, `CANCELLED`. Capacity still counts only `ISSUED` claims, so cancelling a claim frees its ticket with no change to the capacity rule. This is the same reason tiers need no rewrite.
+- A claim gets a `cancelledAt` time (empty until cancelled), so a dispute shows when it was cancelled.
+- `ClaimResponse` gets two new fields, `outcome` and `cancelledAt`. The old fields are unchanged, and the new ones are only added.
+- `GET .../claims/{claimId}` now returns any recorded claim, whether issued, cancelled or a sold-out refusal, because it is now the way to look at the history. It used to return only issued claims.
+
+### Rules for cancelling
+
+| Situation | Result |
+|---|---|
+| Claim is `ISSUED` | It becomes `CANCELLED`, `cancelledAt` is set, `200` with the claim |
+| Claim is already `CANCELLED` | `200` with the claim, nothing changes. Cancelling twice is safe, like a retry |
+| Claim is a `SOLD_OUT` refusal | `409`, because it was never a ticket |
+| Unknown event, ticket type or claim, or ids that do not match | `404` |
+
+Cancelling takes the same per-ticket-type lock as claiming. Without it, a claim counting the tickets could race with a cancel and see the wrong number.
+
+### Retry of a cancelled claim
+
+If a buyer's key belongs to a claim that was later cancelled, sending that key again returns `409` ("this claim was cancelled, use a new Idempotency-Key"). It does not issue the ticket again and it does not return the dead ticket as a success. This matches the sold-out rule: the outcome stored under a key is fixed, and a buyer who wants a ticket again uses a new key.
+
+### History list
+
+- The list shows every outcome unless filtered, so it includes the `SOLD_OUT` refusals.
+- `buyerEmail` is lower-cased before matching, the same way claims are stored.
+- An unknown `outcome` value gives `400` in the usual `ApiError` shape.
+- I did not add paging. For this lab the list is small, and I will say so in the test note.
+
 ## Small decisions I made
 
 - **Input is normalised.** Before I build the fingerprint (and before I store the claim) I trim the buyer name and lower-case the email. So `Ama@x.com` and `ama@x.com` count as the same request, and a retry with slightly different typing is still recognised as a retry. I do not trim the email because the email validation already rejects an email with spaces around it. I do not lower-case the name, because it is the buyer's own text.
