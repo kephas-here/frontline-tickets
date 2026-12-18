@@ -1,0 +1,82 @@
+# Design: claiming a ticket
+
+## The business problem
+
+Frontline Tickets sells tickets for events, and the website already lists events and the ticket types on sale. What the business needs now is a way for a buyer to claim a ticket. They need three things from it:
+
+- Nobody gets a ticket when the ticket type is sold out.
+- If the buyer's phone drops the connection and the app retries, they must not end up with two tickets.
+- If a buyer disputes a purchase later, the business must be able to see what happened.
+
+I am treating a claim as a purchase. There is no payment in this lab.
+
+## How I modelled it
+
+```
+Event 1 ── * TicketType 1 ── * Claim
+```
+
+I decided a claim belongs to a **ticket type**, not to the event. The reason is that capacity and price already live on the ticket type. Standard and VIP are just two ticket types on the same event, each with its own capacity. So when the business adds tiers later, I do not need to rewrite anything. They are just more ticket types.
+
+Each claim stores: `id`, `idempotencyKey`, `requestFingerprint`, `eventId`, `ticketTypeId`, `buyerName`, `buyerEmail`, `outcome` (`ISSUED` or `SOLD_OUT`) and `createdAt`.
+
+I decided to store the sold-out refusals too, not only the successes. The business needs a full history to settle disputes, and a refusal is part of that history. Only `ISSUED` claims count against capacity.
+
+## Endpoints
+
+| Verb and URI | What it does | Success |
+|---|---|---|
+| `POST /api/events/{eventId}/ticket-types/{ticketTypeId}/claims` | Claim one ticket. Needs header `Idempotency-Key` (1 to 255 characters). Body: `{buyerName, buyerEmail}` | `201` with `Location`, or `200` on a replay |
+| `GET /api/events/{eventId}/ticket-types/{ticketTypeId}/claims/{claimId}` | Fetch one claim. It is what `Location` points at | `200` |
+
+I made `Idempotency-Key` required on this POST only. The other POST endpoints stay as they are.
+
+## Status codes
+
+| Situation | Status |
+|---|---|
+| First successful claim | 201, with `Location` and the claim in the body |
+| Same key and same request again | 200, the original claim, no new ticket |
+| Same key but different request content | 409, the key was already used with a different request |
+| Ticket type is sold out | 409, sold out (recorded in history) |
+| Same key replayed after a sold-out refusal | 409, sold out again |
+| Unknown event, unknown ticket type, ticket type under another event, or event deleted but its ticket type still there | 404 |
+| Invalid body (blank name, bad email) | 400, with per-field detail in `fields` |
+| Missing, blank or too long `Idempotency-Key` | 400 |
+| GET of a claim that does not exist or whose ids do not match | 404 |
+
+Errors keep the existing `ApiError` shape. I chose 200 for a replay because nothing new was created, and 409 for conflicts because the request clashes with what the server already holds.
+
+## What happens when the same request is sent twice
+
+The `Idempotency-Key` identifies one purchase attempt. I store it on the claim, together with a SHA-256 fingerprint of `ticketTypeId|buyerName|buyerEmail`.
+
+I decided the key is what says "this is a retry". The fingerprint is only a safety check that the retry has the same content. I could not use the fingerprint alone, because two different buyers can send identical bodies and both deserve a ticket.
+
+The steps in the service are:
+
+1. Look up the key without any lock. If it exists with the same fingerprint, return the stored result. If the fingerprint is different, return 409.
+2. Find the event and the ticket type. Return 404 if either is missing or they do not belong together.
+3. Take the lock for that ticket type.
+4. Inside the lock, look up the key again, because an identical request may have just finished. Then count the `ISSUED` claims. If the ticket type is full, save a `SOLD_OUT` record and return 409. Otherwise save an `ISSUED` claim.
+5. Release the lock.
+
+The first lookup is outside the lock on purpose. A retry of a claim that already finished should not queue behind other buyers.
+
+### Trace: a retry after a lost response
+
+Ticket type 3 ("Conference pass", capacity 5), no claims yet.
+
+| Step | Request | Result | Claim store afterwards |
+|---|---|---|---|
+| 1 | `POST …/3/claims`, key `K1`, Ama / ama@x.com | `201`, claim 1. The response is lost on the way back | `[#1 K1 ISSUED Ama]` |
+| 2 | Client retries with key `K1` and the same body | Key found, fingerprint matches, so `200` with claim 1 | unchanged |
+| 3 | Key `K1` again, but the body now says Kofi | Key found, fingerprint differs, so `409` | unchanged |
+
+After the retry there is still exactly one claim, one ticket issued and four left.
+
+## Small decisions I made
+
+- **Fingerprint is exact.** I do not trim or lower-case anything, so `Ama@x.com` and `ama@x.com` count as different requests. It keeps the code simple and easy to explain.
+- **Replays are answered first.** A replay is answered from the stored claim in step 1, before the event is looked up. So a replay still returns 200 even if the event was deleted afterwards. That is correct, because the purchase did happen.
+- **Lowered capacity.** If an organiser lowers a ticket type's capacity below what is already issued, new claims get 409. I do not revoke tickets that were already issued.
