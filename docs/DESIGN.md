@@ -31,6 +31,52 @@ I decided to store the sold-out refusals too, not only the successes. The busine
 
 I made `Idempotency-Key` required on this POST only. The other POST endpoints stay as they are.
 
+### Request
+
+```http
+POST /api/events/1/ticket-types/2/claims
+Idempotency-Key: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+Content-Type: application/json
+
+{
+  "buyerName": "Ama Mensah",
+  "buyerEmail": "ama@example.com"
+}
+```
+
+There is no amount in the body. The price comes from the ticket type, so the client cannot choose it, and there is no payment in this lab. Which ticket type is being claimed comes from the URL.
+
+| Field | Rule |
+|---|---|
+| `Idempotency-Key` (header) | Required, 1 to 255 characters. The client makes a new one per purchase attempt, for example a UUID, and reuses it only when retrying |
+| `buyerName` | Required, not blank |
+| `buyerEmail` | Required, not blank, valid email |
+
+### Response (201 or 200)
+
+```json
+{
+  "id": 1,
+  "eventId": 1,
+  "ticketTypeId": 2,
+  "buyerName": "Ama Mensah",
+  "buyerEmail": "ama@example.com",
+  "createdAt": "2026-12-18T15:30:00Z"
+}
+```
+
+A sold-out refusal and the other errors use the existing `ApiError` shape instead:
+
+```json
+{
+  "timestamp": "2026-12-18T15:30:00Z",
+  "status": 409,
+  "error": "Conflict",
+  "message": "Ticket type 2 is sold out",
+  "fields": {}
+}
+```
+
 ## Status codes
 
 | Situation | Status |
