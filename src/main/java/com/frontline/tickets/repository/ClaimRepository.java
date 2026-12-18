@@ -30,12 +30,7 @@ public class ClaimRepository {
                 .count();
     }
 
-    /**
-     * Stores the claim only if no claim holds its idempotency key yet. The check and the insert are one atomic
-     * step, so two requests with the same key can never both be stored.
-     *
-     * @return the claim that already holds the key, or empty if the given claim was stored
-     */
+    // Returns the claim already holding the key, or empty if this claim was stored.
     public Optional<Claim> putIfAbsent(Claim claim) {
         Claim existingClaim = claimsByIdempotencyKey.putIfAbsent(claim.getIdempotencyKey(), claim);
         if (existingClaim != null) {

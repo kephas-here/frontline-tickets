@@ -47,20 +47,9 @@ public class ClaimService {
     }
 
     /**
-     * Claims one ticket of a ticket type, safely even if the same request arrives more than once.
-     *
-     * <p>Order of steps:
-     * <ol>
-     *   <li>Look the idempotency key up without any lock. A finished request is answered straight away, so a
-     *       retry never queues behind other buyers. The same key with different content is a conflict.</li>
-     *   <li>Resolve the event and the ticket type (404 if missing or not matching).</li>
-     *   <li>Take the lock of this ticket type only, so other ticket types are never blocked.</li>
-     *   <li>Inside the lock, look the key up again, because an identical request may have just finished. Then
-     *       count the issued claims and store either an ISSUED or a SOLD_OUT record under the key.</li>
-     *   <li>Release the lock and return the result.</li>
-     * </ol>
-     * The lock makes "count, then insert" one step, so two buyers can never both take the last ticket. The
-     * repository's putIfAbsent protects the key itself.
+     * Order: check the key without a lock, resolve event and ticket type, take the ticket type's lock,
+     * check the key again, then count and save. The lock makes "count, then save" one step, so the last
+     * ticket cannot be sold twice.
      */
     public ClaimResult claimTicket(Long eventId, Long ticketTypeId, String idempotencyKey, ClaimRequest request) {
         requireValidIdempotencyKey(idempotencyKey);
@@ -124,7 +113,6 @@ public class ClaimService {
         return issuedCount < ticketType.getCapacity();
     }
 
-    // The event is checked too, because deleting an event leaves its ticket types behind.
     private TicketType findTicketType(Long eventId, Long ticketTypeId) {
         if (!events.existsById(eventId)) {
             throw new NotFoundException("Event " + eventId + " not found");
