@@ -1,6 +1,4 @@
-package com.frontline.tickets.service;
-
-import com.frontline.tickets.dto.ClaimResponse;
+package com.frontline.tickets.dto;
 
 /**
  * What the claim service hands back to the controller. The controller needs {@code isNewlyIssued} to choose

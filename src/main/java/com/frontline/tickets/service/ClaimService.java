@@ -2,6 +2,7 @@ package com.frontline.tickets.service;
 
 import com.frontline.tickets.dto.ClaimRequest;
 import com.frontline.tickets.dto.ClaimResponse;
+import com.frontline.tickets.dto.ClaimResult;
 import com.frontline.tickets.exception.IdempotencyConflictException;
 import com.frontline.tickets.exception.InvalidIdempotencyKeyException;
 import com.frontline.tickets.exception.NotFoundException;

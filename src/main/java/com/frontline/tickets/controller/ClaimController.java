@@ -2,7 +2,7 @@ package com.frontline.tickets.controller;
 
 import com.frontline.tickets.dto.ClaimRequest;
 import com.frontline.tickets.dto.ClaimResponse;
-import com.frontline.tickets.service.ClaimResult;
+import com.frontline.tickets.dto.ClaimResult;
 import com.frontline.tickets.service.ClaimService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
