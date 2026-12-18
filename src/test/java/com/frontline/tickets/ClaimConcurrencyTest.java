@@ -30,7 +30,8 @@ class ClaimConcurrencyTest {
 
     private static final int THREAD_COUNT = 20;
     private static final long TIMEOUT_SECONDS = 30;
-    private static final String BODY = "{\"buyerName\":\"Ama Mensah\",\"buyerEmail\":\"ama@example.com\"}";
+    private static final String BODY =
+            "{\"buyerName\":\"Ama Mensah\",\"buyerEmail\":\"ama@example.com\"}";
 
     @Autowired
     private MockMvc mockMvc;
@@ -40,11 +41,13 @@ class ClaimConcurrencyTest {
 
     @Test
     void shouldIssueExactlyOneTicketWhenManyThreadsSendTheSameKey() throws Exception {
-        List<Integer> statuses = runAtTheSameTime(THREAD_COUNT, threadNumber -> claimStatus(1L, 1L, "shared-key"));
+        List<Integer> statuses = runAtTheSameTime(THREAD_COUNT,
+                threadNumber -> claimStatus(1L, 1L, "shared-key"));
 
         assertThat(statuses).containsOnly(200, 201);
         assertThat(statuses).filteredOn(status -> status == 201).hasSize(1);
-        assertThat(claimRepository.countByTicketTypeIdAndOutcome(1L, ClaimOutcome.ISSUED)).isEqualTo(1);
+        assertThat(claimRepository.countByTicketTypeIdAndOutcome(1L, ClaimOutcome.ISSUED))
+                .isEqualTo(1);
     }
 
     @Test
@@ -56,20 +59,23 @@ class ClaimConcurrencyTest {
 
         assertThat(statuses).filteredOn(status -> status == 201).hasSize(1);
         assertThat(statuses).filteredOn(status -> status == 409).hasSize(THREAD_COUNT - 1);
-        assertThat(claimRepository.countByTicketTypeIdAndOutcome(singleTicketTypeId, ClaimOutcome.ISSUED))
-                .isEqualTo(1);
+        assertThat(claimRepository.countByTicketTypeIdAndOutcome(singleTicketTypeId,
+                ClaimOutcome.ISSUED)).isEqualTo(1);
     }
 
     private long createTicketTypeWithCapacityOne() throws Exception {
         String ticketTypeBody = "{\"name\":\"Last seat\",\"price\":10.00,\"capacity\":1}";
-        return ((Number) JsonPath.read(
-                mockMvc.perform(post("/api/events/1/ticket-types")
-                                .contentType(MediaType.APPLICATION_JSON).content(ticketTypeBody))
-                        .andReturn().getResponse().getContentAsString(), "$.id")).longValue();
+        String responseBody = mockMvc.perform(post("/api/events/1/ticket-types")
+                        .contentType(MediaType.APPLICATION_JSON).content(ticketTypeBody))
+                .andReturn().getResponse().getContentAsString();
+        Integer ticketTypeId = JsonPath.read(responseBody, "$.id");
+        return ticketTypeId;
     }
 
-    private int claimStatus(long eventId, long ticketTypeId, String idempotencyKey) throws Exception {
-        return mockMvc.perform(post("/api/events/" + eventId + "/ticket-types/" + ticketTypeId + "/claims")
+    private int claimStatus(long eventId, long ticketTypeId, String idempotencyKey)
+            throws Exception {
+        String url = "/api/events/" + eventId + "/ticket-types/" + ticketTypeId + "/claims";
+        return mockMvc.perform(post(url)
                         .header("Idempotency-Key", idempotencyKey)
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andReturn().getResponse().getStatus();

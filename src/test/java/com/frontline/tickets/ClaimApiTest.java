@@ -44,7 +44,8 @@ class ClaimApiTest {
     void shouldReturn201WithLocationAndBodyWhenClaimingATicket() throws Exception {
         claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY)
                 .andExpect(status().isCreated())
-                .andExpect(header().string("Location", endsWith("/api/events/2/ticket-types/3/claims/1")))
+                .andExpect(header().string("Location",
+                        endsWith("/api/events/2/ticket-types/3/claims/1")))
                 .andExpect(jsonPath("$.id").value(1))
                 .andExpect(jsonPath("$.eventId").value(EVENT_ID))
                 .andExpect(jsonPath("$.ticketTypeId").value(TICKET_TYPE_ID))
@@ -94,7 +95,8 @@ class ClaimApiTest {
 
         claim(EVENT_ID, TICKET_TYPE_ID, "key-1", bodyFor("Kofi Boateng", "kofi@example.com"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value("This Idempotency-Key was already used with a different request"));
+                .andExpect(jsonPath("$.message")
+                        .value("This Idempotency-Key was already used with a different request"));
     }
 
     @Test
@@ -127,7 +129,8 @@ class ClaimApiTest {
         claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY);
 
         assertThat(claimRepository.findByIdempotencyKey("late-key"))
-                .hasValueSatisfying(refusal -> assertThat(refusal.getOutcome()).isEqualTo(ClaimOutcome.SOLD_OUT));
+                .hasValueSatisfying(refusal ->
+                        assertThat(refusal.getOutcome()).isEqualTo(ClaimOutcome.SOLD_OUT));
     }
 
     @Test
@@ -150,24 +153,32 @@ class ClaimApiTest {
 
     @Test
     void shouldReturn404ForAnUnknownEvent() throws Exception {
-        claim(99L, TICKET_TYPE_ID, "key-1", BODY).andExpect(status().isNotFound());
+        claim(99L, TICKET_TYPE_ID, "key-1", BODY)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Event 99 not found"));
     }
 
     @Test
     void shouldReturn404ForAnUnknownTicketType() throws Exception {
-        claim(EVENT_ID, 99L, "key-1", BODY).andExpect(status().isNotFound());
+        claim(EVENT_ID, 99L, "key-1", BODY)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Ticket type 99 not found for event 2"));
     }
 
     @Test
     void shouldReturn404WhenTheTicketTypeBelongsToAnotherEvent() throws Exception {
-        claim(1L, TICKET_TYPE_ID, "key-1", BODY).andExpect(status().isNotFound());
+        claim(1L, TICKET_TYPE_ID, "key-1", BODY)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Ticket type 3 not found for event 1"));
     }
 
     @Test
     void shouldReturn404WhenTheEventWasDeletedButItsTicketTypeRemains() throws Exception {
         mockMvc.perform(delete("/api/events/" + EVENT_ID)).andExpect(status().isNoContent());
 
-        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY).andExpect(status().isNotFound());
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Event 2 not found"));
     }
 
     @Test
@@ -203,6 +214,27 @@ class ClaimApiTest {
     }
 
     @Test
+    void shouldReturn400WhenTheBuyerNameIsLongerThan100Characters() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", bodyFor("n".repeat(101), "ama@example.com"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.buyerName").exists());
+    }
+
+    @Test
+    void shouldReturn400WhenTheBuyerEmailIsLongerThan254Characters() throws Exception {
+        String tooLongEmail = "a".repeat(250) + "@x.com";
+
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", bodyFor("Ama Mensah", tooLongEmail))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.buyerEmail").exists());
+    }
+
+    @Test
+    void shouldAcceptAnIdempotencyKeyOfExactly255Characters() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "k".repeat(255), BODY).andExpect(status().isCreated());
+    }
+
+    @Test
     void shouldReturn200WhenGettingAnIssuedClaim() throws Exception {
         claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
 
@@ -214,7 +246,8 @@ class ClaimApiTest {
 
     @Test
     void shouldReturn404WhenGettingAClaimThatDoesNotExist() throws Exception {
-        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID) + "/99")).andExpect(status().isNotFound());
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID) + "/99"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -286,7 +319,8 @@ class ClaimApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.outcome").value("CANCELLED"));
 
-        assertThat(claimRepository.findById(1L).orElseThrow().getCancelledAt()).isEqualTo(firstCancellationTime);
+        assertThat(claimRepository.findById(1L).orElseThrow().getCancelledAt())
+                .isEqualTo(firstCancellationTime);
     }
 
     @Test
@@ -294,7 +328,10 @@ class ClaimApiTest {
         claimEveryTicketOfTheTicketType();
         claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY);
 
-        cancel(EVENT_ID, TICKET_TYPE_ID, claimIdOfKey("late-key")).andExpect(status().isConflict());
+        cancel(EVENT_ID, TICKET_TYPE_ID, claimIdOfKey("late-key"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message")
+                        .value("Claim 6 was a sold-out refusal, so no ticket to cancel"));
     }
 
     @Test
@@ -302,13 +339,18 @@ class ClaimApiTest {
         claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
         cancel(EVENT_ID, TICKET_TYPE_ID, 1L);
 
-        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY).andExpect(status().isConflict());
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message")
+                        .value("Claim 1 was cancelled, use a new Idempotency-Key to claim again"));
         assertThat(issuedClaimCount()).isZero();
     }
 
     @Test
     void shouldReturn404WhenCancellingAClaimThatDoesNotExist() throws Exception {
-        cancel(EVENT_ID, TICKET_TYPE_ID, 99L).andExpect(status().isNotFound());
+        cancel(EVENT_ID, TICKET_TYPE_ID, 99L)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Claim 99 not found"));
     }
 
     @Test
@@ -364,7 +406,8 @@ class ClaimApiTest {
         claim(EVENT_ID, TICKET_TYPE_ID, "key-1", bodyFor("Ama Mensah", "ama@example.com"));
         claim(EVENT_ID, TICKET_TYPE_ID, "key-2", bodyFor("Kofi Boateng", "kofi@example.com"));
 
-        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID)).param("buyerEmail", "KOFI@Example.com"))
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID))
+                        .param("buyerEmail", "KOFI@Example.com"))
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].buyerName").value("Kofi Boateng"));
     }
