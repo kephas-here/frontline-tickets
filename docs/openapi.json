@@ -762,12 +762,14 @@
         "properties": {
           "buyerName": {
             "type": "string",
-            "minLength": 1
+            "maxLength": 100,
+            "minLength": 0
           },
           "buyerEmail": {
             "type": "string",
             "format": "email",
-            "minLength": 1
+            "maxLength": 254,
+            "minLength": 0
           }
         },
         "required": [
