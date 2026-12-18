@@ -4,6 +4,8 @@ import com.frontline.tickets.model.Claim;
 import com.frontline.tickets.model.ClaimOutcome;
 import org.springframework.stereotype.Repository;
 
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -22,6 +24,19 @@ public class ClaimRepository {
 
     public Optional<Claim> findByIdempotencyKey(String idempotencyKey) {
         return Optional.ofNullable(claimsByIdempotencyKey.get(idempotencyKey));
+    }
+
+    public List<Claim> findByTicketTypeId(Long ticketTypeId) {
+        return claimsById.values().stream()
+                .filter(claim -> claim.getTicketTypeId().equals(ticketTypeId))
+                .sorted(Comparator.comparing(Claim::getId))
+                .toList();
+    }
+
+    public Claim replace(Claim claim) {
+        claimsById.put(claim.getId(), claim);
+        claimsByIdempotencyKey.put(claim.getIdempotencyKey(), claim);
+        return claim;
     }
 
     public long countByTicketTypeIdAndOutcome(Long ticketTypeId, ClaimOutcome outcome) {

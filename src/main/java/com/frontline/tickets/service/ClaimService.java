@@ -83,7 +83,7 @@ public class ClaimService {
                                          String buyerName, String buyerEmail) {
         ClaimOutcome outcome = hasCapacityRemaining(ticketType) ? ClaimOutcome.ISSUED : ClaimOutcome.SOLD_OUT;
         Claim attempt = new Claim(claims.nextId(), idempotencyKey, fingerprint, ticketType.getEventId(),
-                ticketType.getId(), buyerName, buyerEmail, outcome, Instant.now(clock));
+                ticketType.getId(), buyerName, buyerEmail, outcome, Instant.now(clock), null);
 
         Optional<Claim> claimHoldingKey = claims.putIfAbsent(attempt);
         if (claimHoldingKey.isPresent()) {
@@ -147,6 +147,6 @@ public class ClaimService {
 
     static ClaimResponse toResponse(Claim claim) {
         return new ClaimResponse(claim.getId(), claim.getEventId(), claim.getTicketTypeId(), claim.getBuyerName(),
-                claim.getBuyerEmail(), claim.getCreatedAt());
+                claim.getBuyerEmail(), claim.getOutcome(), claim.getCreatedAt(), claim.getCancelledAt());
     }
 }

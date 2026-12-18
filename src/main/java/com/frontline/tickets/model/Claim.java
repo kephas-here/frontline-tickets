@@ -12,9 +12,11 @@ public class Claim {
     private final String buyerEmail;
     private final ClaimOutcome outcome;
     private final Instant createdAt;
+    private final Instant cancelledAt;
 
     public Claim(Long id, String idempotencyKey, String requestFingerprint, Long eventId, Long ticketTypeId,
-                 String buyerName, String buyerEmail, ClaimOutcome outcome, Instant createdAt) {
+                 String buyerName, String buyerEmail, ClaimOutcome outcome, Instant createdAt,
+                 Instant cancelledAt) {
         this.id = id;
         this.idempotencyKey = idempotencyKey;
         this.requestFingerprint = requestFingerprint;
@@ -24,6 +26,7 @@ public class Claim {
         this.buyerEmail = buyerEmail;
         this.outcome = outcome;
         this.createdAt = createdAt;
+        this.cancelledAt = cancelledAt;
     }
 
     public Long getId() { return id; }
@@ -35,4 +38,10 @@ public class Claim {
     public String getBuyerEmail() { return buyerEmail; }
     public ClaimOutcome getOutcome() { return outcome; }
     public Instant getCreatedAt() { return createdAt; }
+    public Instant getCancelledAt() { return cancelledAt; }
+
+    public Claim cancel(Instant cancellationTime) {
+        return new Claim(id, idempotencyKey, requestFingerprint, eventId, ticketTypeId, buyerName, buyerEmail,
+                ClaimOutcome.CANCELLED, createdAt, cancellationTime);
+    }
 }
