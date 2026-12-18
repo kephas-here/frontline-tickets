@@ -14,7 +14,14 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
@@ -40,11 +47,13 @@ public class ClaimController {
     @ApiResponse(responseCode = "404", description = "Event or ticket type not found",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @ApiResponse(responseCode = "409",
-            description = "Ticket type is sold out, the key was already used with a different request, or the key belongs to a cancelled claim",
+            description = "Ticket type is sold out, the key was already used with a different request, "
+                    + "or the key belongs to a cancelled claim",
             content = @Content(schema = @Schema(implementation = ApiError.class)))
     @PostMapping
     public ResponseEntity<ClaimResponse> claim(@PathVariable Long eventId, @PathVariable Long ticketTypeId,
-                                               @Parameter(description = "Unique per purchase attempt, 1 to 255 characters. Reuse it only to retry.")
+                                               @Parameter(description = "Unique per purchase attempt, 1 to 255 "
+                                                       + "characters. Reuse it only to retry.")
                                                @RequestHeader(IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
                                                @Valid @RequestBody ClaimRequest request) {
         ClaimResult result = service.claimTicket(eventId, ticketTypeId, idempotencyKey, request);

@@ -68,8 +68,10 @@ public class ClaimService {
         TicketType ticketType = findTicketType(eventId, ticketTypeId);
         synchronized (lockFor(ticketTypeId)) {
             Optional<Claim> justFinishedAttempt = claims.findByIdempotencyKey(idempotencyKey);
-            return justFinishedAttempt
-                    .map(claim -> replay(claim, fingerprint)).orElseGet(() -> recordNewAttempt(ticketType, idempotencyKey, fingerprint, buyerName, buyerEmail));
+            if (justFinishedAttempt.isPresent()) {
+                return replay(justFinishedAttempt.get(), fingerprint);
+            }
+            return recordNewAttempt(ticketType, idempotencyKey, fingerprint, buyerName, buyerEmail);
         }
     }
 
