@@ -11,6 +11,8 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.time.Instant;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.endsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -220,6 +222,175 @@ class ClaimApiTest {
         claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
 
         mockMvc.perform(get(claimsUrl(1L, 1L) + "/1")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldReturn200WithTheOutcomeWhenGettingAnIssuedClaim() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
+
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID) + "/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("ISSUED"))
+                .andExpect(jsonPath("$.cancelledAt").doesNotExist());
+    }
+
+    @Test
+    void shouldReturn200WhenGettingASoldOutRefusal() throws Exception {
+        claimEveryTicketOfTheTicketType();
+        claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY);
+
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID) + "/" + claimIdOfKey("late-key")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("SOLD_OUT"));
+    }
+
+    @Test
+    void shouldReturn200AndMarkTheClaimCancelledWhenCancellingAnIssuedClaim() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
+
+        cancel(EVENT_ID, TICKET_TYPE_ID, 1L)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.outcome").value("CANCELLED"))
+                .andExpect(jsonPath("$.cancelledAt").exists());
+    }
+
+    @Test
+    void shouldGiveTheTicketBackWhenAClaimIsCancelled() throws Exception {
+        claimEveryTicketOfTheTicketType();
+        claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY).andExpect(status().isConflict());
+
+        cancel(EVENT_ID, TICKET_TYPE_ID, 1L).andExpect(status().isOk());
+
+        claim(EVENT_ID, TICKET_TYPE_ID, "second-try", BODY).andExpect(status().isCreated());
+        assertThat(issuedClaimCount()).isEqualTo(TICKET_TYPE_CAPACITY);
+    }
+
+    @Test
+    void shouldKeepACancelledClaimInTheHistory() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
+        cancel(EVENT_ID, TICKET_TYPE_ID, 1L);
+
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID) + "/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("CANCELLED"));
+    }
+
+    @Test
+    void shouldReturn200AndChangeNothingWhenAClaimIsCancelledTwice() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
+        cancel(EVENT_ID, TICKET_TYPE_ID, 1L);
+        Instant firstCancellationTime = claimRepository.findById(1L).orElseThrow().getCancelledAt();
+
+        cancel(EVENT_ID, TICKET_TYPE_ID, 1L)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("CANCELLED"));
+
+        assertThat(claimRepository.findById(1L).orElseThrow().getCancelledAt()).isEqualTo(firstCancellationTime);
+    }
+
+    @Test
+    void shouldReturn409WhenCancellingASoldOutRefusal() throws Exception {
+        claimEveryTicketOfTheTicketType();
+        claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY);
+
+        cancel(EVENT_ID, TICKET_TYPE_ID, claimIdOfKey("late-key")).andExpect(status().isConflict());
+    }
+
+    @Test
+    void shouldReturn409WhenTheKeyOfACancelledClaimIsReplayed() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
+        cancel(EVENT_ID, TICKET_TYPE_ID, 1L);
+
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY).andExpect(status().isConflict());
+        assertThat(issuedClaimCount()).isZero();
+    }
+
+    @Test
+    void shouldReturn404WhenCancellingAClaimThatDoesNotExist() throws Exception {
+        cancel(EVENT_ID, TICKET_TYPE_ID, 99L).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldReturn404WhenCancellingAClaimThroughTheWrongTicketType() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", BODY);
+
+        cancel(1L, 1L, 1L).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldListEveryClaimOldestFirst() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", bodyFor("Ama Mensah", "ama@example.com"));
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-2", bodyFor("Kofi Boateng", "kofi@example.com"));
+
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(1))
+                .andExpect(jsonPath("$[1].id").value(2));
+    }
+
+    @Test
+    void shouldReturnAnEmptyListWhenThereAreNoClaims() throws Exception {
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void shouldIncludeSoldOutRefusalsAndCancelledClaimsInTheList() throws Exception {
+        claimEveryTicketOfTheTicketType();
+        claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY);
+        cancel(EVENT_ID, TICKET_TYPE_ID, 1L);
+
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID)))
+                .andExpect(jsonPath("$.length()").value(TICKET_TYPE_CAPACITY + 1))
+                .andExpect(jsonPath("$[0].outcome").value("CANCELLED"))
+                .andExpect(jsonPath("$[5].outcome").value("SOLD_OUT"));
+    }
+
+    @Test
+    void shouldFilterTheListByOutcome() throws Exception {
+        claimEveryTicketOfTheTicketType();
+        claim(EVENT_ID, TICKET_TYPE_ID, "late-key", BODY);
+
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID)).param("outcome", "SOLD_OUT"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].outcome").value("SOLD_OUT"));
+    }
+
+    @Test
+    void shouldFilterTheListByBuyerEmailIgnoringCase() throws Exception {
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-1", bodyFor("Ama Mensah", "ama@example.com"));
+        claim(EVENT_ID, TICKET_TYPE_ID, "key-2", bodyFor("Kofi Boateng", "kofi@example.com"));
+
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID)).param("buyerEmail", "KOFI@Example.com"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].buyerName").value("Kofi Boateng"));
+    }
+
+    @Test
+    void shouldReturn400WhenTheOutcomeFilterIsUnknown() throws Exception {
+        mockMvc.perform(get(claimsUrl(EVENT_ID, TICKET_TYPE_ID)).param("outcome", "REFUNDED"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void shouldReturn404WhenListingTheClaimsOfAnUnknownTicketType() throws Exception {
+        mockMvc.perform(get(claimsUrl(EVENT_ID, 99L))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldReturn404WhenListingTheClaimsOfAnUnknownEvent() throws Exception {
+        mockMvc.perform(get(claimsUrl(99L, TICKET_TYPE_ID))).andExpect(status().isNotFound());
+    }
+
+    private ResultActions cancel(long eventId, long ticketTypeId, long claimId) throws Exception {
+        return mockMvc.perform(post(claimsUrl(eventId, ticketTypeId) + "/" + claimId + "/cancel"));
+    }
+
+    private long claimIdOfKey(String idempotencyKey) {
+        return claimRepository.findByIdempotencyKey(idempotencyKey).orElseThrow().getId();
     }
 
     private ResultActions claim(long eventId, long ticketTypeId, String idempotencyKey, String body)
