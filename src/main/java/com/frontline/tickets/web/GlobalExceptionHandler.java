@@ -1,9 +1,13 @@
 package com.frontline.tickets.web;
 
+import com.frontline.tickets.exception.IdempotencyConflictException;
+import com.frontline.tickets.exception.InvalidIdempotencyKeyException;
 import com.frontline.tickets.exception.NotFoundException;
+import com.frontline.tickets.exception.SoldOutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -26,6 +30,21 @@ public class GlobalExceptionHandler {
         Map<String, String> fields = new LinkedHashMap<>();
         ex.getBindingResult().getFieldErrors().forEach(f -> fields.put(f.getField(), f.getDefaultMessage()));
         return build(HttpStatus.BAD_REQUEST, "Invalid request", fields);
+    }
+
+    @ExceptionHandler({SoldOutException.class, IdempotencyConflictException.class})
+    public ResponseEntity<ApiError> conflict(RuntimeException ex) {
+        return build(HttpStatus.CONFLICT, ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(InvalidIdempotencyKeyException.class)
+    public ResponseEntity<ApiError> invalidIdempotencyKey(InvalidIdempotencyKeyException ex) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<ApiError> missingHeader(MissingRequestHeaderException ex) {
+        return build(HttpStatus.BAD_REQUEST, "Missing required header: " + ex.getHeaderName(), Map.of());
     }
 
     private ResponseEntity<ApiError> build(HttpStatus status, String message, Map<String, String> fields) {
